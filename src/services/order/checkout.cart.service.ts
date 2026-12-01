@@ -28,6 +28,12 @@ import { formatProductsWithDiscounts } from "../discount.service";
 import { validateUserNotBlocked } from "../../utils/userBlockCheck";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import { roundMoney, parseJsonArray } from "./checkout.types";
+import {
+    expandAndNormalizeVariationInputs,
+    validateFoodVariationsSelection,
+    type FoodVariationRule,
+    type VariationOptionRule,
+} from "../../helpers/cartVariationValidation.helper";
 
 /**
  * Fetches user's cart, ensures it's not empty, and verifies the user is not blocked.
@@ -152,7 +158,7 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
 
     const uniqueFoodIds = [...new Set(checkoutCart.filter((c) => !c.offerId && c.foodId).map((c) => c.foodId))];
 
-    const [optionsWithParent, addonsListDb, foodItemsDb] = await Promise.all([
+    const [optionsWithParent, addonsListDb, foodItemsDb, allFoodVariationsDb] = await Promise.all([
         allCheckoutOptionIds.size > 0
             ? db
                 .select({
@@ -195,7 +201,40 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
                 .from(food)
                 .where(and(inArray(food.id, uniqueFoodIds), activeFoodCondition))
             : [],
+        uniqueFoodIds.length > 0
+            ? db
+                .select()
+                .from(foodVariations)
+                .where(inArray(foodVariations.foodId, uniqueFoodIds))
+            : [],
     ]);
+
+    const foodVariationsMap = new Map<string, FoodVariationRule[]>();
+    const varIdToFoodId = new Map<string, string>();
+    for (const v of allFoodVariationsDb) {
+        const list = foodVariationsMap.get(v.foodId) ?? [];
+        list.push(v);
+        foodVariationsMap.set(v.foodId, list);
+        varIdToFoodId.set(v.id, v.foodId);
+    }
+
+    const allFoodVariationIds = allFoodVariationsDb.map((v) => v.id);
+    const allVariationOptionsDb =
+        allFoodVariationIds.length > 0
+            ? await db
+                .select()
+                .from(variationOptions)
+                .where(inArray(variationOptions.variationId, allFoodVariationIds))
+            : [];
+
+    const variationOptionsByFoodMap = new Map<string, VariationOptionRule[]>();
+    for (const opt of allVariationOptionsDb) {
+        const fId = varIdToFoodId.get(opt.variationId);
+        if (!fId) continue;
+        const list = variationOptionsByFoodMap.get(fId) ?? [];
+        list.push(opt);
+        variationOptionsByFoodMap.set(fId, list);
+    }
 
     const optionsWithParentMap = new Map(optionsWithParent.map((o) => [o.optionId, o]));
     const addonsMap = new Map(addonsListDb.map((a) => [a.id, a]));
@@ -287,6 +326,8 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
         optionsWithParentMap,
         addonsMap,
         foodMap,
+        foodVariationsMap,
+        variationOptionsByFoodMap,
         checkoutOffersMap,
         checkoutOfferFoodsMap,
     };
@@ -302,6 +343,8 @@ export const calculateCartPricingAndItems = async (params: {
     optionsWithParentMap: Map<string, any>;
     addonsMap: Map<string, any>;
     foodMap: Map<string, any>;
+    foodVariationsMap?: Map<string, FoodVariationRule[]>;
+    variationOptionsByFoodMap?: Map<string, VariationOptionRule[]>;
     pricingBranchId: string | null;
     serviceModule: ServiceModule;
     hasWeightedItems: boolean;
@@ -315,6 +358,8 @@ export const calculateCartPricingAndItems = async (params: {
         optionsWithParentMap,
         addonsMap,
         foodMap,
+        foodVariationsMap,
+        variationOptionsByFoodMap,
         pricingBranchId,
         serviceModule,
         hasWeightedItems,
@@ -385,6 +430,58 @@ export const calculateCartPricingAndItems = async (params: {
         const optionIds = parsedVariations.map((v: any) => v.optionId).filter(Boolean);
         const snapshotRow = isSnapshotRow(cartItem);
         const isWeightedLine = isWeighedRow(cartItem, cartFoodSoldBy(cartItem));
+        const foodItemForValidation = foodMap.get(cartItem.foodId);
+
+        if (!foodItemForValidation) {
+            return {
+                error: {
+                    status: 422,
+                    message: "An item in your cart is no longer available. Please refresh your cart.",
+                    data: { affectedFoodId: cartItem.foodId, cartItemId: cartItem.id },
+                },
+            };
+        }
+
+        if (!Number.isInteger(Number(cartItem.quantity)) || Number(cartItem.quantity) < 1) {
+            return {
+                error: {
+                    status: 422,
+                    message: "Invalid item quantity in your cart.",
+                    data: { affectedFoodId: cartItem.foodId, cartItemId: cartItem.id },
+                },
+            };
+        }
+
+        if (isWeightedLine) {
+            const effectiveWeightCheck = Number(cartItem.finalWeight ?? cartItem.weight ?? 0);
+            if (!Number.isFinite(effectiveWeightCheck) || effectiveWeightCheck <= 0) {
+                return {
+                    error: {
+                        status: 422,
+                        message: "Valid weight is required for weight-based items in your cart.",
+                        data: { affectedFoodId: cartItem.foodId, cartItemId: cartItem.id },
+                    },
+                };
+            }
+        }
+
+        if (!snapshotRow && foodVariationsMap) {
+            try {
+                validateFoodVariationsSelection({
+                    dbVariations: foodVariationsMap.get(cartItem.foodId) ?? [],
+                    dbOptions: variationOptionsByFoodMap?.get(cartItem.foodId) ?? [],
+                    selectedVariations: expandAndNormalizeVariationInputs(parsedVariations),
+                });
+            } catch (err: any) {
+                return {
+                    error: {
+                        status: 422,
+                        message: err?.message || "Invalid or missing required product variations in your cart.",
+                        data: { affectedFoodId: cartItem.foodId, cartItemId: cartItem.id },
+                    },
+                };
+            }
+        }
 
         let addonPrice = 0;
         for (const a of parsedAddons) {

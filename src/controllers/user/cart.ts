@@ -76,6 +76,10 @@ import {
 } from "../../helpers/weightCart.helper";
 import { resolveFirstOrderDiscount } from "../../helpers/firstOrderDiscount.helper";
 import { resolveOrderTaxes } from "../../helpers/tax.helper";
+import {
+    expandAndNormalizeVariationInputs,
+    validateFoodVariationsSelection,
+} from "../../helpers/cartVariationValidation.helper";
 
 /* =========================================
    Helpers
@@ -153,7 +157,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
     const {
         foodId,
         offerId,
-        quantity = 1,
+        quantity: rawQuantity = 1,
         weight,
         variations = [],
         addons: requestAddons = [],
@@ -162,6 +166,11 @@ export const addToCart = async (req: Request | any, res: Response) => {
         addressId,
         serviceModule,
     } = req.body;
+
+    const quantity = rawQuantity != null ? Number(rawQuantity) : 1;
+    if (!Number.isInteger(quantity) || quantity < 1) {
+        throw new BadRequest("Quantity must be at least 1");
+    }
 
     if (!foodId && !offerId) {
         throw new BadRequest("foodId or offerId is required");
@@ -381,31 +390,20 @@ export const addToCart = async (req: Request | any, res: Response) => {
         .from(foodVariations)
         .where(eq(foodVariations.foodId, foodId));
 
-    for (const v of dbVariations) {
-        if (v.isRequired) {
-            const isProvided = safeVariations.some((x: any) => x.variationId === v.id);
-            if (!isProvided) throw new BadRequest(`${v.name} is required`);
-        }
-    }
-
-    const selectedWeightOptions: SelectedWeightOption[] = [];
-    for (const selected of safeVariations) {
-        const varId = selected.variationId || selected.variation_id || selected.id;
-        const validDbVariation = dbVariations.find(v => v.id === varId);
-        if (!validDbVariation) throw new BadRequest(`Invalid variation ID sent: ${varId}`);
-        if (validDbVariation.status === false) throw new BadRequest(`Variation ${validDbVariation.name} is currently unavailable`);
-
-        const dbOptions = await db
+    const dbVariationIds = dbVariations.map(v => v.id);
+    const dbOptions = dbVariationIds.length > 0
+        ? await db
             .select()
             .from(variationOptions)
-            .where(eq(variationOptions.variationId, validDbVariation.id));
+            .where(inArray(variationOptions.variationId, dbVariationIds))
+        : [];
 
-        const optId = selected.optionId || selected.option_id || (Array.isArray(selected.options) ? selected.options[0] : null);
-        const foundOption = dbOptions.find(o => o.id === optId);
-        if (!foundOption) throw new BadRequest(`Invalid option selected for variation: ${validDbVariation.name}`);
-        if (foundOption.status === false) throw new BadRequest(`Option ${foundOption.optionName} is currently unavailable`);
-        selectedWeightOptions.push({ isWeightGroup: validDbVariation.isWeightGroup, weightValue: foundOption.weightValue });
-    }
+    const normalizedInputVariations = expandAndNormalizeVariationInputs(safeVariations);
+    const { normalizedSelections: validatedVariations, selectedWeightOptions } = validateFoodVariationsSelection({
+        dbVariations,
+        dbOptions,
+        selectedVariations: normalizedInputVariations,
+    });
 
     // ⚖️ Full weight validation: weight-group option derivation + allow_custom_weight rules.
     // Returns the normalised weight (or null for unit-sold foods).
@@ -415,26 +413,36 @@ export const addToCart = async (req: Request | any, res: Response) => {
     // ─── Addons validation ───────────────────────────────────────────
     let addonSnapshot: { addonId: string; name: string; nameAr: string; price: string }[] = [];
     if (safeAddons.length > 0) {
+        const normalizedAddons = safeAddons.map((a: any) => {
+            const addonId = a?.addonId || a?.id;
+            if (!addonId || typeof addonId !== "string") {
+                throw new BadRequest("Each addon must have a valid addonId");
+            }
+            return { ...a, addonId };
+        });
         const allowedAddonIds: string[] = Array.isArray(itemFood.addonsId) ? itemFood.addonsId : [];
         if (allowedAddonIds.length > 0) {
-            for (const a of safeAddons) {
+            for (const a of normalizedAddons) {
                 if (!allowedAddonIds.includes(a.addonId)) {
                     throw new BadRequest(`Addon ${a.addonId} is not available for this food item`);
                 }
             }
         }
-        const requestedAddonIds = safeAddons.map((a: any) => a.addonId);
+        const requestedAddonIds = [...new Set(normalizedAddons.map((a: any) => a.addonId))];
         const dbAddons = await db.select().from(addons).where(inArray(addons.id, requestedAddonIds));
-        for (const a of safeAddons) {
+        for (const a of normalizedAddons) {
             const dbAddon = dbAddons.find(d => d.id === a.addonId);
             if (!dbAddon) throw new BadRequest(`Addon not found: ${a.addonId}`);
+            if (dbAddon.restaurantid !== itemFood.restaurantid) {
+                throw new BadRequest(`Addon ${a.addonId} does not belong to this restaurant`);
+            }
             if (dbAddon.status === "inactive") throw new BadRequest(`Addon "${dbAddon.name}" is currently unavailable`);
             addonSnapshot.push({ addonId: dbAddon.id, name: dbAddon.name, nameAr: dbAddon.nameAr, price: dbAddon.price });
         }
     }
 
     // ─── Calculate unit price via pricing engine ─────────────────────
-    const optionIds = safeVariations.map((v: any) => v.optionId).filter(Boolean);
+    const optionIds = validatedVariations.map((v) => v.optionId).filter(Boolean);
     const resolvedServiceModule = (serviceModule as ServiceModule) || null;
 
     // let unitPrice: number;
@@ -462,8 +470,8 @@ export const addToCart = async (req: Request | any, res: Response) => {
 //             }
     // ─── Build full variation snapshot with names from DB ───────────
     const variationSnapshotList: any[] = [];
-    if (safeVariations.length > 0) {
-        const allOptionIds = safeVariations.map((v: any) => v.optionId).filter(Boolean);
+    if (validatedVariations.length > 0) {
+        const allOptionIds = validatedVariations.map((v) => v.optionId).filter(Boolean);
         const dbOptionsWithParent = allOptionIds.length > 0
             ? await db
                 .select({
@@ -488,7 +496,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
         // Channel/branch-resolved option prices (same source as checkout), not the raw additionalPrice.
         const resolvedOptionMap = new Map(priceResult.variants.map(r => [r.variantOptionId, r]));
 
-        for (const v of safeVariations) {
+        for (const v of validatedVariations) {
             const details = optionDetailsMap.get(v.optionId);
             const resolved = resolvedOptionMap.get(v.optionId);
             const optionPrice = Number(resolved?.price ?? details?.additionalPrice ?? v.additionalPrice ?? 0).toFixed(2);
@@ -954,6 +962,24 @@ export const getCart = async (req: Request | any, res: Response) => {
         varList.forEach(v => variationsMap.set(v.id, v));
     }
 
+    const availableFoodIds = availableCartItems.map(i => i.foodId).filter((id): id is string => Boolean(id));
+    const requiredVariationsByFoodId = new Map<string, Array<{ id: string }>>();
+    if (availableFoodIds.length > 0) {
+        const reqVars = await db
+            .select({ id: foodVariations.id, foodId: foodVariations.foodId })
+            .from(foodVariations)
+            .where(and(
+                inArray(foodVariations.foodId, availableFoodIds),
+                eq(foodVariations.isRequired, true),
+                eq(foodVariations.status, true)
+            ));
+        for (const rv of reqVars) {
+            const list = requiredVariationsByFoodId.get(rv.foodId) ?? [];
+            list.push({ id: rv.id });
+            requiredVariationsByFoodId.set(rv.foodId, list);
+        }
+    }
+
     const optionsMap = new Map();
     if (allOptionIds.size > 0) {
         const optList = await db.select().from(variationOptions).where(inArray(variationOptions.id, Array.from(allOptionIds)));
@@ -1207,7 +1233,11 @@ export const getCart = async (req: Request | any, res: Response) => {
             };
         });
 
-        const itemIsAvailable = channelAvailable && !hasUnresolvedVariation && !hasUnresolvedAddon;
+        const requiredVarsForFood = item.foodId ? (requiredVariationsByFoodId.get(item.foodId) ?? []) : [];
+        const selectedVarIds = new Set(parsedVariations.map((v: any) => v.variationId).filter(Boolean));
+        const hasMissingRequiredVariation = !item.weightRequestId && requiredVarsForFood.some(rv => !selectedVarIds.has(rv.id));
+
+        const itemIsAvailable = channelAvailable && !hasUnresolvedVariation && !hasUnresolvedAddon && !hasMissingRequiredVariation;
 
         // Apply Priority Discount on current base price
         const resolvedPrice = resolvedByCartId.get(item.cartId);
@@ -1541,12 +1571,19 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
     // 🛡️ Block check
     await validateUserNotBlocked(userId, cartItem.restaurantId);
 
+    if (quantity !== undefined && quantity !== null) {
+        const parsedQty = Number(quantity);
+        if (!Number.isInteger(parsedQty) || parsedQty < 1) {
+            throw new BadRequest("Quantity must be at least 1");
+        }
+    }
+
     // ─── If cart item is an offer ────────────────────────────────────
     if (cartItem.offerId) {
         const [offer] = await db.select().from(offers).where(eq(offers.id, cartItem.offerId)).limit(1);
         if (!offer) throw new BadRequest("Offer not found");
         if (offer.status !== "active") throw new BadRequest("Offer is no longer active");
-        const newQty = quantity ? Number(quantity) : cartItem.quantity;
+        const newQty = quantity != null ? Number(quantity) : cartItem.quantity;
         const unitPrice = parseFloat(offer.price);
         const priceCents = Math.round(unitPrice * 100);
         const totalPriceStr = ((priceCents * newQty) / 100).toFixed(2);
@@ -1616,30 +1653,29 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
     await validateFoodAvailabilityForCart(cartItem.foodId, resolvedBranchId || undefined, undefined, itemFood.restaurantid);
 
     // ─── Resolve variations ──────────────────────────────────────────
-    let safeVariations: any[] = [];
+    let rawInputVariations: any;
     if (variations !== undefined) {
-        safeVariations = normalizeVariations(variations);
+        rawInputVariations = variations ?? [];
     } else {
         const { variations: existingVars } = parseCartSnapshot(cartItem.variations);
-        safeVariations = normalizeVariations(existingVars);
+        rawInputVariations = existingVars;
     }
 
     const dbVariations = await db.select().from(foodVariations).where(eq(foodVariations.foodId, itemFood.id));
+    const dbVariationIds = dbVariations.map(v => v.id);
+    const dbOptions = dbVariationIds.length > 0
+        ? await db
+            .select()
+            .from(variationOptions)
+            .where(inArray(variationOptions.variationId, dbVariationIds))
+        : [];
 
-    const selectedWeightOptions: SelectedWeightOption[] = [];
-    for (const selected of safeVariations) {
-        const varId = selected.variationId || selected.variation_id || selected.id;
-        const validDbVariation = dbVariations.find(v => v.id === varId);
-        if (!validDbVariation) throw new BadRequest("Invalid variation ID");
-        if (validDbVariation.status === false) throw new BadRequest(`Variation ${validDbVariation.name} is currently unavailable`);
-
-        const dbOptions = await db.select().from(variationOptions).where(eq(variationOptions.variationId, validDbVariation.id));
-        const optId = selected.optionId || selected.option_id || (Array.isArray(selected.options) ? selected.options[0] : null);
-        const foundOption = dbOptions.find(o => o.id === optId);
-        if (!foundOption) throw new BadRequest("Invalid option selected");
-        if (foundOption.status === false) throw new BadRequest(`Option ${foundOption.optionName} is currently unavailable`);
-        selectedWeightOptions.push({ isWeightGroup: validDbVariation.isWeightGroup, weightValue: foundOption.weightValue });
-    }
+    const normalizedInputVariations = expandAndNormalizeVariationInputs(rawInputVariations);
+    const { normalizedSelections: safeVariations, selectedWeightOptions } = validateFoodVariationsSelection({
+        dbVariations,
+        dbOptions,
+        selectedVariations: normalizedInputVariations,
+    });
 
     // ⚖️ Weight groups / allow_custom_weight (same rule as addToCart).
     const hasWeightOption = selectedWeightOptions.some(o => o.isWeightGroup);
@@ -1651,12 +1687,12 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         const inputWeight = hasExplicitWeight ? weight : (hasWeightOption ? null : cartItem.weight);
         newWeight = validateWeightInput(itemFood, inputWeight, selectedWeightOptions);
         if (hasWeightOption) {
-            newQty = quantity !== undefined ? Math.max(1, Number(quantity)) : cartItem.quantity;
+            newQty = quantity != null ? Math.max(1, Number(quantity)) : cartItem.quantity;
         } else {
             newQty = 1;
         }
     } else {
-        newQty = quantity !== undefined ? Number(quantity) : cartItem.quantity;
+        newQty = quantity != null ? Number(quantity) : cartItem.quantity;
     }
 
     // ─── Resolve addons ──────────────────────────────────────────────
@@ -1670,17 +1706,27 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
 
     let addonSnapshot: { addonId: string; name: string; nameAr: string; price: string }[] = [];
     if (safeAddons.length > 0) {
+        const normalizedAddons = safeAddons.map((a: any) => {
+            const addonId = a?.addonId || a?.id;
+            if (!addonId || typeof addonId !== "string") {
+                throw new BadRequest("Each addon must have a valid addonId");
+            }
+            return { ...a, addonId };
+        });
         const allowedAddonIds: string[] = Array.isArray(itemFood.addonsId) ? itemFood.addonsId : [];
         if (allowedAddonIds.length > 0) {
-            for (const a of safeAddons) {
+            for (const a of normalizedAddons) {
                 if (!allowedAddonIds.includes(a.addonId)) throw new BadRequest(`Addon ${a.addonId} is not available for this food item`);
             }
         }
-        const requestedAddonIds = safeAddons.map((a: any) => a.addonId);
+        const requestedAddonIds = [...new Set(normalizedAddons.map((a: any) => a.addonId))];
         const dbAddons = await db.select().from(addons).where(inArray(addons.id, requestedAddonIds));
-        for (const a of safeAddons) {
+        for (const a of normalizedAddons) {
             const dbAddon = dbAddons.find(d => d.id === a.addonId);
             if (!dbAddon) throw new BadRequest(`Addon not found: ${a.addonId}`);
+            if (dbAddon.restaurantid !== itemFood.restaurantid) {
+                throw new BadRequest(`Addon ${a.addonId} does not belong to this restaurant`);
+            }
             if (dbAddon.status === "inactive") throw new BadRequest(`Addon "${dbAddon.name}" is currently unavailable`);
             addonSnapshot.push({ addonId: dbAddon.id, name: dbAddon.name, nameAr: dbAddon.nameAr, price: dbAddon.price });
         }

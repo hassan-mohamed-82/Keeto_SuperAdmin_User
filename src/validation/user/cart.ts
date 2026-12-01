@@ -6,10 +6,20 @@ export const optionalWeightSchema = z.preprocess(
     z.coerce.number().positive("Weight must be greater than 0").nullable().optional()
 );
 
+const optionalPositiveQuantitySchema = z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().int("Quantity must be an integer").min(1, "Quantity must be at least 1").optional()
+);
+
+const addQuantitySchema = z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? 1 : val),
+    z.coerce.number().int("Quantity must be an integer").min(1, "Quantity must be at least 1")
+);
+
 export const addToCartSchema = z.object({
     foodId: z.string().uuid("Invalid food ID").nullable().optional(),
     offerId: z.string().uuid("Invalid offer ID").nullable().optional(),
-    quantity: z.coerce.number().int().min(1).nullable().optional().default(1),
+    quantity: addQuantitySchema,
     weight: optionalWeightSchema,
     variations: z.array(z.any()).nullable().optional(),
     addons: z.array(z.any()).nullable().optional(),
@@ -20,10 +30,13 @@ export const addToCartSchema = z.object({
     phone: optionalEgyptPhoneSchema,
     alternatePhone: optionalEgyptPhoneSchema,
     alternativePhone: optionalEgyptPhoneSchema,
+}).refine((data) => Boolean(data.foodId || data.offerId), {
+    message: "foodId or offerId is required",
+    path: ["foodId"],
 });
 
 export const updateCartItemSchema = z.object({
-    quantity: z.coerce.number().int().min(1).nullable().optional(),
+    quantity: optionalPositiveQuantitySchema,
     weight: optionalWeightSchema,
     variations: z.array(z.any()).nullable().optional(),
     addons: z.array(z.any()).nullable().optional(),

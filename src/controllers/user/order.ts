@@ -306,6 +306,8 @@ export const checkout = async (req: Request | any, res: Response) => {
         optionsWithParentMap,
         addonsMap,
         foodMap,
+        foodVariationsMap,
+        variationOptionsByFoodMap,
         checkoutOffersMap,
         checkoutOfferFoodsMap,
     } = await fetchCartLookupMaps(checkoutCart);
@@ -318,6 +320,8 @@ export const checkout = async (req: Request | any, res: Response) => {
         optionsWithParentMap,
         addonsMap,
         foodMap,
+        foodVariationsMap,
+        variationOptionsByFoodMap,
         pricingBranchId,
         serviceModule,
         hasWeightedItems,
