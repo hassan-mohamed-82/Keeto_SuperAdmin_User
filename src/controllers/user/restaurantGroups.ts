@@ -181,7 +181,7 @@ const sortRestaurantCards = (list: any[]) =>
     });
 
 const sortBanners = (banners: unknown) =>
-    Array.isArray(banners) ? [...banners].sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0)) : [];
+    ((v) => (Array.isArray(v) ? [...v].sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0)) : []))(normalizeCoordinates(banners));
 
 // ==========================================
 // 1. Get Restaurant Groups by Location (addressId OR lat/lng)
@@ -241,7 +241,7 @@ export const getRestaurantGroupsByLocation = async (req: Request, res: Response)
     );
 
     // 2. Build restaurant cards once for every restaurant in the matched groups
-    const allRestaurantIds = matchedGroups.flatMap((g) => (Array.isArray(g.restaurants) ? g.restaurants : []));
+    const allRestaurantIds = matchedGroups.flatMap((g) => parseJsonArray(g.restaurants));
     const cards = await buildRestaurantCards(allRestaurantIds, location, orderSource, userId);
 
     // 3. Offers of every eligible restaurant — computed once, then split per group below
@@ -255,7 +255,7 @@ export const getRestaurantGroupsByLocation = async (req: Request, res: Response)
     // 4. Keep only restaurants that actually deliver to the user; drop empty groups
     const formattedGroups = matchedGroups
         .map((group) => {
-            const restIds = Array.isArray(group.restaurants) ? group.restaurants : [];
+            const restIds = parseJsonArray(group.restaurants);
             const restaurantList = sortRestaurantCards(
                 [...new Set(restIds)].map((id) => cards.get(id)).filter(Boolean)
             );
@@ -345,7 +345,7 @@ export const getUserRestaurantGroupById = async (req: Request, res: Response) =>
         throw new NotFound("Restaurant group not found or inactive.");
     }
 
-    const restIds = Array.isArray(group.restaurants) ? [...new Set(group.restaurants)] : [];
+    const restIds = [...new Set(parseJsonArray(group.restaurants))];
     const sentLocation = Boolean(readParam(req, "addressId") || (readParam(req, "lat") && readParam(req, "lng")));
     // Aggregator source with no location sent → users.lat / users.lng (if saved).
     const savedLocation =
@@ -415,7 +415,9 @@ export const getUserRestaurantGroupById = async (req: Request, res: Response) =>
 // ==========================================
 // 3. Get all offers of a Restaurant Group (same filters as /by-location)
 // ==========================================
-const parseJsonArray = (v: unknown): string[] => {
+const parseJsonArray = (raw: unknown): string[] => {
+    // MariaDB returns JSON columns as LONGTEXT strings (sometimes double-encoded) — unwrap first.
+    const v = normalizeCoordinates(raw);
     if (Array.isArray(v)) return v.map(String);
     if (typeof v === "string") {
         try {
@@ -494,7 +496,7 @@ export const getRestaurantGroupOffers = async (req: Request, res: Response) => {
         return emptyResponse("This restaurant group does not cover your location.");
     }
 
-    const restIds = Array.isArray(group.restaurants) ? [...new Set(group.restaurants)] : [];
+    const restIds = [...new Set(parseJsonArray(group.restaurants))];
     const cards = await buildRestaurantCards(restIds, location, orderSource, userId);
     const eligible = sortRestaurantCards(restIds.map((rid) => cards.get(rid)).filter(Boolean));
 
