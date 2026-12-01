@@ -32,5 +32,8 @@ export const users = mysqlTable("users", {
     isGuest: boolean("is_guest").default(false).notNull(),
     authProvider: mysqlEnum("auth_provider", ["guest", "email", "google", "facebook", "apple", "phone_otp"]).default("email"),
     totalOrders: int("total_orders").default(0),
+    // Last location used in the food aggregator (POST /restaurant-groups/by-location). NULL until first use.
+    lat: varchar("lat", { length: 255 }),
+    lng: varchar("lng", { length: 255 }),
     createdAt: timestamp("created_at").defaultNow(),
 });

@@ -13,7 +13,7 @@ import {
     branchSubcategories,
     food,
 } from "../../models/schema";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, or, isNull, inArray, sql } from "drizzle-orm";
 import { BadRequest } from "../../Errors/BadRequest";
 import { calculateDistance, isLocationInZone } from "../../utils/geo";
 import { resolveBranchIdFromAddress } from "../../helpers/pricing.helper";
@@ -159,6 +159,8 @@ export const resolveDeliveryAndZones = async (params: {
     isGuestUser: boolean;
     subtotal: number;
     initialIsFreeDelivery: boolean;
+    /** Client order source; enables the food-aggregator restaurant-wide zone fallback. */
+    orderSource?: string;
 }): Promise<DeliveryResolutionResult> => {
     const {
         resolvedOrderType,
@@ -174,7 +176,9 @@ export const resolveDeliveryAndZones = async (params: {
         isGuestUser,
         subtotal,
         initialIsFreeDelivery,
+        orderSource,
     } = params;
+    const isAggregatorOrder = orderSource === "food_aggregator" || orderSource === "food_aggregator_web";
 
     let deliveryFee = 0;
     let resolvedZoneId: string | null = zoneId || null;
@@ -323,18 +327,41 @@ export const resolveDeliveryAndZones = async (params: {
                     and(
                         eq(restaurantZoneDeliveryFees.restaurantId, restaurantId),
                         eq(restaurantZoneDeliveryFees.status, "active"),
-                        branchId ? eq(restaurantZoneDeliveryFees.branchId, branchId) : undefined
+                        // branchId sent → that branch's delivery zones
+                        // (+ restaurant-wide zones with branchId NULL, food aggregator only)
+                        branchId
+                            ? isAggregatorOrder
+                                ? or(
+                                    eq(restaurantZoneDeliveryFees.branchId, branchId),
+                                    isNull(restaurantZoneDeliveryFees.branchId)
+                                )
+                                : eq(restaurantZoneDeliveryFees.branchId, branchId)
+                            : undefined
                     )
                 );
 
-            for (const fee of restaurantFees) {
-                if (isLocationInZone(lat, lng, fee.zoneId, fee)) {
-                    const currentFee = parseFloat((fee.deliveryFee as string) || "0");
-                    if (currentFee > maxDeliveryFee) {
-                        maxDeliveryFee = currentFee;
-                        applicableFee = fee;
+            const pickHighestCovering = (rows: typeof restaurantFees) => {
+                for (const fee of rows) {
+                    if (isLocationInZone(lat, lng, fee.zoneId, fee)) {
+                        const currentFee = parseFloat((fee.deliveryFee as string) || "0");
+                        if (currentFee > maxDeliveryFee) {
+                            maxDeliveryFee = currentFee;
+                            applicableFee = fee;
+                        }
                     }
                 }
+            };
+
+            if (branchId) {
+                // 1. The branch's own delivery zones win (same result as before for these rows).
+                pickHighestCovering(restaurantFees.filter((f) => f.branchId === branchId));
+                // 2. Fallback: restaurant-wide delivery zones — any active branch may deliver there
+                //    (food aggregator sends the nearest branch from the restaurant-groups API).
+                if (!applicableFee && isAggregatorOrder) {
+                    pickHighestCovering(restaurantFees.filter((f) => !f.branchId));
+                }
+            } else {
+                pickHighestCovering(restaurantFees);
             }
         }
 

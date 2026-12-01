@@ -201,13 +201,18 @@ export const checkout = async (req: Request | any, res: Response) => {
         orderType,
         idempotencyKey,
         zoneId,
-        branchId,
+        branchId: inputBranchId,
         addressId: inputAddressId,
         note,
         couponCode,
         guestAddress,
         restaurantName,
     } = req.body;
+
+    // Food aggregator orders are delivery-only (no takeaway / dine-in). Other sources unchanged.
+    if ((orderSource === "food_aggregator" || orderSource === "food_aggregator_web") && orderType !== "delivery") {
+        throw new BadRequest("Food aggregator orders support delivery only. Please choose delivery.");
+    }
 
     let addressId: string | null = inputAddressId || null;
     const userId: string = req.user.id;
@@ -251,6 +256,15 @@ export const checkout = async (req: Request | any, res: Response) => {
 
     // 5. Get User Cart & Validate User Not Blocked
     const { userCart, restaurantId } = await getAndValidateUserCart(userId);
+
+    // Food aggregator: if the client did not send branchId, use the nearest branch the cart
+    // was priced on (stored on cart items), so checkout prices/delivers from the same branch.
+    const branchId: string | undefined =
+        inputBranchId ||
+        ((orderSource === "food_aggregator" || orderSource === "food_aggregator_web")
+            ? (userCart.find((c: any) => c.branchId)?.branchId as string | undefined)
+            : undefined) ||
+        undefined;
 
     // 6. Restaurant, Business Plan & Schedules
     const {
@@ -394,6 +408,7 @@ export const checkout = async (req: Request | any, res: Response) => {
         isGuestUser,
         subtotal,
         initialIsFreeDelivery: couponFreeDelivery,
+        orderSource,
     });
 
     const {

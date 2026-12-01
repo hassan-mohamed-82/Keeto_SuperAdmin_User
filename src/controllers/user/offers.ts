@@ -14,9 +14,11 @@ import { activeFoodCondition } from "../../helpers/foodConditions";
 import { formatFoodsList } from "../../services/foodFormat";
 import { getUserFavoritesSets } from "../../services/userFavoritesFood";
 import { resolveBranchIdFromAddress, type ServiceModule } from "../../helpers/pricing.helper";
+import { resolveBranchContext, readLocationParams, isAggregatorSource } from "../../helpers/branchLocator.helper";
+import { AppError } from "../../Errors/appError";
 import { formatProductsWithDiscounts } from "../../services/discount.service";
 
-const attachDiscountDetails = (item: any) => {
+export const attachDiscountDetails = (item: any) => {
     const details = item.discountDetails;
     return {
         ...item,
@@ -46,15 +48,17 @@ export const getRestaurantOffers = async (req: Request, res: Response) => {
         const addressIdParam = req.query?.addressId as string | undefined;
         const serviceModuleParam = req.query?.serviceModule as ServiceModule | undefined;
 
-        let targetBranchId: string | null = branchIdParam || null;
-        let serviceModule: ServiceModule | undefined = serviceModuleParam;
-
-        if (branchIdParam) {
-            if (!serviceModule) serviceModule = "takeaway";
-        } else if (addressIdParam) {
-            if (!serviceModule) serviceModule = "delivery";
-            targetBranchId = await resolveBranchIdFromAddress(addressIdParam, restaurantId);
-        }
+        const branchContext = await resolveBranchContext({
+            ...readLocationParams(req),
+            branchId: branchIdParam,
+            addressId: addressIdParam,
+            serviceModule: serviceModuleParam,
+            restaurantId,
+            userId,
+            legacyResolveFromAddress: resolveBranchIdFromAddress,
+        });
+        const targetBranchId: string | null = branchContext.branchId;
+        const serviceModule: ServiceModule | undefined = branchContext.serviceModule;
 
         const { favoriteFoodIds } = await getUserFavoritesSets(userId);
 
@@ -143,6 +147,8 @@ export const getRestaurantOffers = async (req: Request, res: Response) => {
             data: formattedResults,
         });
     } catch (error) {
+        // Aggregator only: surface "does not deliver to your location" etc. as 400/404 (global handler); others unchanged.
+        if (error instanceof AppError && isAggregatorSource(readLocationParams(req).orderSource)) throw error;
         console.error("Error fetching restaurant offers:", error);
         return res.status(500).json({ success: false, message: "Internal server error" });
     }
@@ -298,15 +304,17 @@ export const getAllDiscountsWithProducts = async (req: Request, res: Response) =
         const addressIdParam = req.query?.addressId as string | undefined;
         const serviceModuleParam = req.query?.serviceModule as ServiceModule | undefined;
 
-        let targetBranchId: string | null = branchIdParam || null;
-        let serviceModule: ServiceModule | undefined = serviceModuleParam;
-
-        if (branchIdParam) {
-            if (!serviceModule) serviceModule = "takeaway";
-        } else if (addressIdParam && restaurantIdFilter) {
-            if (!serviceModule) serviceModule = "delivery";
-            targetBranchId = await resolveBranchIdFromAddress(addressIdParam, restaurantIdFilter);
-        }
+        const branchContext = await resolveBranchContext({
+            ...readLocationParams(req),
+            branchId: branchIdParam,
+            addressId: addressIdParam,
+            serviceModule: serviceModuleParam,
+            restaurantId: restaurantIdFilter,
+            userId,
+            legacyResolveFromAddress: resolveBranchIdFromAddress,
+        });
+        const targetBranchId: string | null = branchContext.branchId;
+        const serviceModule: ServiceModule | undefined = branchContext.serviceModule;
 
         const { favoriteFoodIds } = await getUserFavoritesSets(userId);
 
@@ -524,6 +532,7 @@ export const getAllDiscountsWithProducts = async (req: Request, res: Response) =
             data: result,
         });
     } catch (error) {
+        if (error instanceof AppError && isAggregatorSource(readLocationParams(req).orderSource)) throw error;
         console.error("Error fetching discounts with products:", error);
         return res.status(500).json({ success: false, message: "Internal server error" });
     }

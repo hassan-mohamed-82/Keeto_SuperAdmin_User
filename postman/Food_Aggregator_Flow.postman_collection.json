@@ -1,0 +1,229 @@
+{
+  "info": {
+    "name": "Keeto - Food Aggregator Flow",
+    "description": "Nearest-branch flow. Active ONLY when orderSource = food_aggregator | food_aggregator_web.\n\nOrder: 1 by-location -> 2 group details / 3 group offers -> 4 restaurant menu -> 5 food details -> 6 add to cart -> 7 get cart -> 8 update cart -> 9 add address -> 10 checkout.\n\nAfter step 1 keep restaurants[].nearestBranch.id as {{branchId}} and send it everywhere after.\nIf the front sends no branchId / addressId / lat,lng, the server uses users.lat/lng saved by step 1 (logged-in or guest token required).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api/user" },
+    { "key": "token", "value": "" },
+    { "key": "orderSource", "value": "food_aggregator" },
+    { "key": "lat", "value": "30.0444" },
+    { "key": "lng", "value": "31.2357" },
+    { "key": "groupId", "value": "" },
+    { "key": "restaurantId", "value": "" },
+    { "key": "branchId", "value": "" },
+    { "key": "foodId", "value": "" },
+    { "key": "cartItemId", "value": "" },
+    { "key": "addressId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "0. Home screen (aggregator → restaurants: [])",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/home?orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["home"],
+          "query": [{ "key": "orderSource", "value": "{{orderSource}}" }]
+        }
+      }
+    },
+    {
+      "name": "1. Restaurant groups by location (lat/lng) — saves users.lat/lng, returns groups[].offers",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/restaurant-groups/by-location",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lat\": {{lat}},\n  \"lng\": {{lng}},\n  \"orderSource\": \"{{orderSource}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "1b. Restaurant groups by location (saved addressId)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/restaurant-groups/by-location",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"addressId\": \"{{addressId}}\",\n  \"orderSource\": \"{{orderSource}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. Group details (filtered by location)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/restaurant-groups/{{groupId}}?lat={{lat}}&lng={{lng}}&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["restaurant-groups", "{{groupId}}"],
+          "query": [
+            { "key": "lat", "value": "{{lat}}" },
+            { "key": "lng", "value": "{{lng}}" },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2b. Group details (uses saved users.lat/lng)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/restaurant-groups/{{groupId}}?orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["restaurant-groups", "{{groupId}}"],
+          "query": [{ "key": "orderSource", "value": "{{orderSource}}" }]
+        }
+      }
+    },
+    {
+      "name": "3. Group offers (NEW) — lat/lng",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/restaurant-groups/{{groupId}}/offers?lat={{lat}}&lng={{lng}}&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["restaurant-groups", "{{groupId}}", "offers"],
+          "query": [
+            { "key": "lat", "value": "{{lat}}" },
+            { "key": "lng", "value": "{{lng}}" },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3b. Group offers (NEW) — saved users.lat/lng",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/restaurant-groups/{{groupId}}/offers?orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["restaurant-groups", "{{groupId}}", "offers"],
+          "query": [{ "key": "orderSource", "value": "{{orderSource}}" }]
+        }
+      }
+    },
+    {
+      "name": "4. Restaurant details & menu (priced at nearest branch)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/home/restaurants/{{restaurantId}}?branchId={{branchId}}&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["home", "restaurants", "{{restaurantId}}"],
+          "query": [
+            { "key": "branchId", "value": "{{branchId}}", "description": "nearestBranch.id from step 1 (recommended)" },
+            { "key": "lat", "value": "{{lat}}", "disabled": true, "description": "alternative to branchId" },
+            { "key": "lng", "value": "{{lng}}", "disabled": true },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Food details",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/foods/{{foodId}}?branchId={{branchId}}&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["foods", "{{foodId}}"],
+          "query": [
+            { "key": "branchId", "value": "{{branchId}}" },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5b. Restaurant offers / discounts",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/offers/restaurant/{{restaurantId}}/discounts?branchId={{branchId}}&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["offers", "restaurant", "{{restaurantId}}", "discounts"],
+          "query": [
+            { "key": "branchId", "value": "{{branchId}}" },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Add to cart (login / guest token required)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/cart",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"foodId\": \"{{foodId}}\",\n  \"quantity\": 1,\n  \"variations\": [],\n  \"addons\": [],\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\",\n  \"orderSource\": \"{{orderSource}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "7. Get cart",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/cart?branchId={{branchId}}&serviceModule=delivery&orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["cart"],
+          "query": [
+            { "key": "branchId", "value": "{{branchId}}" },
+            { "key": "serviceModule", "value": "delivery" },
+            { "key": "orderSource", "value": "{{orderSource}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Update cart item",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/cart/{{cartItemId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"quantity\": 2,\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\",\n  \"orderSource\": \"{{orderSource}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "9. Add address (before checkout, use the same lat/lng)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/address",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Home\",\n  \"type\": \"home\",\n  \"lat\": \"{{lat}}\",\n  \"lng\": \"{{lng}}\",\n  \"street\": \"Tahrir St\",\n  \"number\": \"12\",\n  \"floor\": \"3\",\n  \"apartment\": \"5\",\n  \"landmark\": \"\",\n  \"fulladdress\": \"12 Tahrir St, Cairo\"\n}"
+        }
+      }
+    },
+    {
+      "name": "10. Checkout",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/order/checkout",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderSource\": \"{{orderSource}}\",\n  \"orderType\": \"delivery\",\n  \"paymentMethod\": \"cash\",\n  \"addressId\": \"{{addressId}}\",\n  \"branchId\": \"{{branchId}}\",\n  \"idempotencyKey\": \"{{$guid}}\",\n  \"note\": \"\"\n}"
+        }
+      }
+    }
+  ]
+}

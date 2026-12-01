@@ -20,6 +20,7 @@ router.get("/", optionalAuth, catchAsync(getAllOffers));
 // 2. GET /offers/restaurant/:restaurantId/offers — Restaurant flat food offers
 router.get(
     "/restaurant/:restaurantId/offers",
+    optionalAuth, // lets the aggregator flow use addressId / the user's saved location; never rejects
     catchAsync(getRestaurantOffers)
 );
 

@@ -61,6 +61,11 @@ import {
     type ServiceModule,
 } from "../../helpers/pricing.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
+import {
+    resolveBranchContext,
+    readLocationParams,
+    isAggregatorSource,
+} from "../../helpers/branchLocator.helper";
 import { computeWeightedLineTotal, priceCartLine, validateWeightInput, type SelectedWeightOption } from "../../helpers/weightPricing.helper";
 import {
     assertCartWriteAllowed,
@@ -148,6 +153,37 @@ const extractOptionIds = (parsedVariations: any[]): string[] =>
 /* =========================================
    1. ADD TO CART
 ========================================= */
+/**
+ * Branch + service module for cart writes.
+ *  - Any source other than food_aggregator(_web) → exactly the old behavior (lat/lng ignored).
+ *  - food_aggregator(_web) + lat/lng or addressId → nearest branch delivering there;
+ *    serviceModule defaults to "delivery".
+ */
+const resolveCartBranch = async (req: any, restaurantId: string, userId?: string) => {
+    const params = readLocationParams(req);
+    const ctx = await resolveBranchContext({
+        ...params,
+        restaurantId,
+        userId,
+        legacyResolveFromAddress: async (addressId, restId) => {
+            try {
+                return await resolveBranchIdFromAddress(addressId, restId);
+            } catch (err: any) {
+                throw new BadRequest(err.message || "Could not resolve delivery branch for this address.");
+            }
+        },
+    });
+    const isNearestFlow = isAggregatorSource(params.orderSource);
+
+    return {
+        branchId: ctx.branchId,
+        // Aggregator: always delivery (delivery-only flow). Others: unchanged.
+        serviceModule: (isNearestFlow ? "delivery" : (params.serviceModule as ServiceModule) || null) as ServiceModule | null,
+        resolvedBy: ctx.resolvedBy,
+        nearestBranch: ctx.nearestBranch,
+    };
+};
+
 export const addToCart = async (req: Request | any, res: Response) => {
     const userId = req.user?.id;
     const isGuestUser = Boolean(req.user?.isGuest);
@@ -193,14 +229,8 @@ export const addToCart = async (req: Request | any, res: Response) => {
         }
         const representativeFoodId: string = foodId || bundleFoods[0].foodId;
 
-        let resolvedBranchId: string | null = branchId || null;
-        if (!resolvedBranchId && addressId) {
-            try {
-                resolvedBranchId = await resolveBranchIdFromAddress(addressId, offer.restaurantId || "");
-            } catch (err: any) {
-                throw new BadRequest(err.message || "Could not resolve delivery branch for this address.");
-            }
-        }
+        const offerBranch = await resolveCartBranch(req, offer.restaurantId || "", userId);
+        const resolvedBranchId: string | null = offerBranch.branchId;
 
         if (resolvedBranchId) {
             const [br] = await db
@@ -236,7 +266,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
         });
 
         const unitPrice = parseFloat(offer.price);
-        const resolvedServiceModule = (serviceModule as ServiceModule) || null;
+        const resolvedServiceModule = offerBranch.serviceModule;
 
         const [existingOfferItem] = await db.select().from(cartItems)
             .where(and(eq(cartItems.userId, userId), eq(cartItems.offerId, offerId)))
@@ -283,6 +313,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
                 totalPrice: unitPrice * quantity,
                 resolvedBranchId,
                 serviceModule: resolvedServiceModule,
+                nearestBranch: offerBranch.nearestBranch,
             },
         });
     }
@@ -319,16 +350,9 @@ export const addToCart = async (req: Request | any, res: Response) => {
         throw new BadRequest("This item is currently out of stock.");
     }
 
-    // ─── Resolve branch ──────────────────────────────────────────────
-    let resolvedBranchId: string | null = branchId || null;
-
-    if (!resolvedBranchId && addressId) {
-        try {
-            resolvedBranchId = await resolveBranchIdFromAddress(addressId, itemFood.restaurantid);
-        } catch (err: any) {
-            throw new BadRequest(err.message || "Could not resolve delivery branch for this address.");
-        }
-    }
+    // ─── Resolve branch (branchId | lat+lng → nearest | addressId) ────
+    const foodBranch = await resolveCartBranch(req, itemFood.restaurantid, userId);
+    const resolvedBranchId: string | null = foodBranch.branchId;
 
     if (resolvedBranchId && !branchId) {
         const [br] = await db
@@ -443,7 +467,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
 
     // ─── Calculate unit price via pricing engine ─────────────────────
     const optionIds = validatedVariations.map((v) => v.optionId).filter(Boolean);
-    const resolvedServiceModule = (serviceModule as ServiceModule) || null;
+    const resolvedServiceModule = foodBranch.serviceModule;
 
     // let unitPrice: number;
     // if (resolvedBranchId && resolvedServiceModule) {
@@ -685,6 +709,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
             weight: isWeightedFood ? requestedWeight : null,
             resolvedBranchId,
             serviceModule: resolvedServiceModule,
+            nearestBranch: foodBranch.nearestBranch,
             firstOrderDiscount,
         },
     });
@@ -698,8 +723,11 @@ export const getCart = async (req: Request | any, res: Response) => {
     const queryRestaurantId = req.query.restaurantId as string | undefined;
     const branchId = req.query.branchId as string | undefined;
     const addressId = req.query.addressId as string | undefined;
-    const serviceModule = req.query.serviceModule as ServiceModule | undefined;
     const orderSource = (req.query.orderSource || req.query.ordersource) as string | undefined;
+    // Aggregator is delivery-only → price the cart as delivery. Other sources unchanged.
+    const serviceModule = (isAggregatorSource(orderSource) ? "delivery" : req.query.serviceModule) as
+        | ServiceModule
+        | undefined;
 
     const conditions = [eq(cartItems.userId, userId)];
     if (queryRestaurantId) {
@@ -771,7 +799,28 @@ export const getCart = async (req: Request | any, res: Response) => {
 
     // ─── Resolve active branch for this request ──────────────────────
     let targetBranchId: string | undefined = undefined;
-    if (branchId || addressId) {
+    const locationParams = readLocationParams(req);
+    // Nearest-branch flow only for food_aggregator / food_aggregator_web.
+    const sentLocation =
+        (locationParams.lat !== undefined && locationParams.lng !== undefined) || Boolean(addressId);
+    // Nothing sent → users.lat/lng, but only when the cart has no stored branch
+    // (the stored branch is what checkout uses, so the cart must not be repriced against another one).
+    const useSavedLocation = !sentLocation && Boolean(userId) && !items.some((i: any) => i.storedBranchId);
+    const useNearestFlow =
+        !branchId &&
+        Boolean(restaurantId) &&
+        isAggregatorSource(orderSource) &&
+        (sentLocation || useSavedLocation);
+
+    if (useNearestFlow) {
+        // lat+lng (or aggregator address) → nearest branch delivering there; cart stays readable if none.
+        try {
+            const ctx = await resolveBranchContext({ ...locationParams, restaurantId, userId });
+            targetBranchId = ctx.branchId || undefined;
+        } catch {
+            targetBranchId = undefined;
+        }
+    } else if (branchId || addressId) {
         targetBranchId = (await resolveBranchIdForCart(branchId, addressId, restaurantId || undefined)) || undefined;
     }
 
@@ -1626,12 +1675,9 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
 
     // ─── Resolve branch ──────────────────────────────────────────────
     let resolvedBranchId: string | null = branchId || cartItem.branchId || null;
-    if (!resolvedBranchId && addressId) {
-        try {
-            resolvedBranchId = await resolveBranchIdFromAddress(addressId, itemFood.restaurantid);
-        } catch (err: any) {
-            throw new BadRequest(err.message || "Could not resolve delivery branch for this address.");
-        }
+    if (!resolvedBranchId) {
+        // addressId (old behavior) or lat+lng / aggregator address → nearest branch
+        resolvedBranchId = (await resolveCartBranch(req, itemFood.restaurantid, userId)).branchId;
     }
 
     // ─── Validate subcategory-branch availability ─────────────────────

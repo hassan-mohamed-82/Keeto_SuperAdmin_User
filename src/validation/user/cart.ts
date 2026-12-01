@@ -16,7 +16,28 @@ const addQuantitySchema = z.preprocess(
     z.coerce.number().int("Quantity must be an integer").min(1, "Quantity must be at least 1")
 );
 
+// ── Food aggregator location params (kept in the body so the nearest-branch flow can read them) ──
+const optionalCoordinate = z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().optional()
+);
+// Only food_aggregator(_web) survives validation — any other source is dropped exactly as before,
+// so non-aggregator requests behave the same as they did.
+const aggregatorOrderSourceSchema = z
+    .any()
+    .optional()
+    .transform((v) => {
+        const s = String(v ?? "").trim().toLowerCase();
+        return s === "food_aggregator" || s === "food_aggregator_web" ? s : undefined;
+    });
+const aggregatorLocationFields = {
+    lat: optionalCoordinate,
+    lng: optionalCoordinate,
+    orderSource: aggregatorOrderSourceSchema,
+};
+
 export const addToCartSchema = z.object({
+    ...aggregatorLocationFields,
     foodId: z.string().uuid("Invalid food ID").nullable().optional(),
     offerId: z.string().uuid("Invalid offer ID").nullable().optional(),
     quantity: addQuantitySchema,
@@ -36,6 +57,7 @@ export const addToCartSchema = z.object({
 });
 
 export const updateCartItemSchema = z.object({
+    ...aggregatorLocationFields,
     quantity: optionalPositiveQuantitySchema,
     weight: optionalWeightSchema,
     variations: z.array(z.any()).nullable().optional(),

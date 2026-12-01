@@ -9,6 +9,7 @@ import { getAvailableDiscounts, applyPriorityDiscount } from "../../utils/discou
 import { getUnavailableBranchesForFoods, BranchInfo, isFoodUnavailableForBranch } from "../../helpers/food.helper";
 import { formatFoodsList } from "../../services/foodFormat";
 import { resolveBranchIdFromAddress, type ServiceModule } from "../../helpers/pricing.helper";
+import { resolveBranchContext, readLocationParams, formatBranchContext, isAggregatorSource } from "../../helpers/branchLocator.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 
 // ==========================================
@@ -55,6 +56,18 @@ export const getHomeScreen = async (req: Request, res: Response) => {
         nameFr: categories.nameFr,
         image: categories.Image
     }).from(categories).where(and(eq(categories.status, "active"), eq(categories.isDeleted, false)));
+
+    // Food aggregator: restaurants come from /restaurant-groups/by-location (location-filtered),
+    // so the home screen returns no restaurant list. Other sources unchanged.
+    if (isAggregatorSource(readLocationParams(req).orderSource)) {
+        return SuccessResponse(res, {
+            data: {
+                cuisines: activeCuisines,
+                categories: activeCategories,
+                restaurants: [],
+            },
+        });
+    }
 
     const restaurantsData = await db.select({
         id: restaurants.id,
@@ -251,20 +264,16 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
 export const getRestaurantDetails = async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
     const userId = (req as any).user?.id;
-    const branchIdParam = req.query?.branchId as string | undefined;
-    const addressIdParam = req.query?.addressId as string | undefined;
-    const serviceModuleParam = req.query?.serviceModule as ServiceModule | undefined;
-
     // Resolve the target branch and serviceModule for this restaurant
-    let targetBranchId: string | null = branchIdParam || null;
-    let serviceModule: ServiceModule | undefined = serviceModuleParam;
-
-    if (branchIdParam) {
-        if (!serviceModule) serviceModule = "takeaway";
-    } else if (addressIdParam) {
-        if (!serviceModule) serviceModule = "delivery";
-        targetBranchId = await resolveBranchIdFromAddress(addressIdParam, restaurantId);
-    }
+    // (branchId | lat+lng → nearest | addressId — see helpers/branchLocator.helper.ts)
+    const branchContext = await resolveBranchContext({
+        ...readLocationParams(req),
+        restaurantId,
+        userId,
+        legacyResolveFromAddress: resolveBranchIdFromAddress,
+    });
+    const targetBranchId: string | null = branchContext.branchId;
+    const serviceModule: ServiceModule | undefined = branchContext.serviceModule;
 
     // 1. Fetch User Favorites
     const { favoriteFoodIds, favoriteRestaurantIds } = await getUserFavoritesSets(userId);
@@ -404,6 +413,7 @@ export const getRestaurantDetails = async (req: Request, res: Response) => {
         return SuccessResponse(res, {
             data: {
                 restaurant: restaurantWithFav,
+                branchContext: formatBranchContext(branchContext),
                 menu: [],
                 addons: Array.from(addonsCategoryMap.values())
             }
@@ -442,6 +452,7 @@ export const getRestaurantDetails = async (req: Request, res: Response) => {
     return SuccessResponse(res, {
         data: {
             restaurant: restaurantWithFav,
+            branchContext: formatBranchContext(branchContext),
             menu: Array.from(categoriesMap.values()),
             addons: Array.from(addonsCategoryMap.values())
         }

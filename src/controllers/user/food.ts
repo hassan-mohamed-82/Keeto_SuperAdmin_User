@@ -11,6 +11,8 @@ import { activeFoodCondition } from "../../helpers/foodConditions";
 import { formatFoodsList } from "../../services/foodFormat";
 import { getUserFavoritesSets } from "../../services/userFavoritesFood";
 import { resolveBranchIdFromAddress, type ServiceModule } from "../../helpers/pricing.helper";
+import { resolveBranchContext, readLocationParams, isAggregatorSource } from "../../helpers/branchLocator.helper";
+import { AppError } from "../../Errors/appError";
 
 // ==========================================
 // User Food / Product Details Controller
@@ -103,16 +105,18 @@ export const getProductById = async (req: Request, res: Response) => {
         const rawFood = rawFoodRows[0];
         const restaurantId = rawFood.restaurantId;
 
-        // 2. Resolve target branch and service module
-        let targetBranchId: string | null = branchIdParam || null;
-        let serviceModule: ServiceModule | undefined = serviceModuleParam;
-
-        if (branchIdParam) {
-            if (!serviceModule) serviceModule = "takeaway";
-        } else if (addressIdParam) {
-            if (!serviceModule) serviceModule = "delivery";
-            targetBranchId = await resolveBranchIdFromAddress(addressIdParam, restaurantId);
-        }
+        // 2. Resolve target branch and service module (branchId | lat+lng → nearest | addressId)
+        const branchContext = await resolveBranchContext({
+            ...readLocationParams(req),
+            branchId: branchIdParam,
+            addressId: addressIdParam,
+            serviceModule: serviceModuleParam,
+            restaurantId,
+            userId,
+            legacyResolveFromAddress: resolveBranchIdFromAddress,
+        });
+        const targetBranchId: string | null = branchContext.branchId;
+        const serviceModule: ServiceModule | undefined = branchContext.serviceModule;
 
         const { favoriteFoodIds, favoriteRestaurantIds } = await getUserFavoritesSets(userId);
 
@@ -142,6 +146,8 @@ export const getProductById = async (req: Request, res: Response) => {
         });
 
     } catch (error) {
+        // Aggregator only: surface "does not deliver to your location" etc. as 400/404; others unchanged.
+        if (error instanceof AppError && isAggregatorSource(readLocationParams(req).orderSource)) throw error;
         console.error("Error fetching product details by ID:", error);
         return res.status(500).json({ success: false, message: "Internal server error" });
     }
