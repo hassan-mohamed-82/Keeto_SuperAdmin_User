@@ -28,6 +28,7 @@ import { isLocationInZone } from "../../utils/geo";
 import {
     resolveUserLocation,
     getSavedUserLocation,
+    normalizeCoordinates,
     isAggregatorSource,
     findNearestServingBranches,
     formatServingBranch,
@@ -236,7 +237,7 @@ export const getRestaurantGroupsByLocation = async (req: Request, res: Response)
         .where(eq(restaurantGroups.status, "active"));
 
     const matchedGroups = activeGroups.filter((group) =>
-        isLocationInZone(location.lat, location.lng, null, group)
+        isLocationInZone(location.lat, location.lng, null, { ...group, customCoordinates: normalizeCoordinates(group.customCoordinates) })
     );
 
     // 2. Build restaurant cards once for every restaurant in the matched groups
@@ -489,7 +490,7 @@ export const getRestaurantGroupOffers = async (req: Request, res: Response) => {
         });
 
     // 1. Same filters as /by-location
-    if (!isLocationInZone(location.lat, location.lng, null, group)) {
+    if (!isLocationInZone(location.lat, location.lng, null, { ...group, customCoordinates: normalizeCoordinates(group.customCoordinates) })) {
         return emptyResponse("This restaurant group does not cover your location.");
     }
 

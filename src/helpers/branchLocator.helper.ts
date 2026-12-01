@@ -82,6 +82,23 @@ const toNum = (v: unknown): number => {
 
 const round = (n: number, digits = 2) => Math.round(n * 10 ** digits) / 10 ** digits;
 
+/**
+ * Some delivery-zone rows store coordinates as a JSON *string* inside the JSON column
+ * (double-encoded, e.g. "\"[{\\\"lat\\\":31.2,...}]\""), which isLocationInZone cannot read.
+ * Unwrap up to 3 levels of string encoding. Valid arrays/objects pass through unchanged.
+ */
+export const normalizeCoordinates = (value: unknown): unknown => {
+    let v: unknown = value;
+    for (let i = 0; i < 3 && typeof v === "string"; i++) {
+        try {
+            v = JSON.parse(v);
+        } catch {
+            return value;
+        }
+    }
+    return v;
+};
+
 // ─────────────────────────────────────────────
 // 1. Resolve the user's location (addressId OR lat/lng)
 // ─────────────────────────────────────────────
@@ -186,7 +203,7 @@ export const pickNearestServingBranch = <F extends CoverageFeeRow, B extends Bra
         // pass no zoneId so isLocationInZone cannot fall back to a main-zone id match.
         const restaurantZoneOnly = {
             coverageType: fee.coverageType,
-            customCoordinates: fee.customCoordinates,
+            customCoordinates: normalizeCoordinates(fee.customCoordinates),
             customRadiusKm: fee.customRadiusKm,
         };
         if (!isLocationInZone(point.lat, point.lng, null, restaurantZoneOnly)) continue;
