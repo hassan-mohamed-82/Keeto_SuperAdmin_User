@@ -4,6 +4,7 @@ import { restaurants, favorites, userAddHome, restaurantSchedules, restaurantSet
 import { eq, like, or, and, sql, getTableColumns, isNull } from "drizzle-orm";
 import { SuccessResponse } from "../../utils/response";
 import { NotFound, BadRequest, UnauthorizedError } from "../../Errors";
+import { branchOffersModuleSql, formatBranchModules, isBranchModule } from "../../helpers/branchModules.helper";
 
 // Helper: حذف الباسورد وتحويل 0/1 لـ true/false
 const cleanRestaurantResult = (row: any) => {
@@ -318,6 +319,14 @@ export const getRestaurantsBranches = async (req: Request, res: Response) => {
         throw new NotFound("Restaurant not found");
     }
 
+    // Optional ?serviceModule=delivery|takeaway|dine_in → only branches that offer it.
+    // Not sent / "all" → every branch (same as before).
+    const rawModule = (req.query.serviceModule ?? req.query.module) as string | undefined;
+    if (rawModule && rawModule !== "all" && !isBranchModule(rawModule)) {
+        throw new BadRequest("serviceModule must be one of: delivery, takeaway, dine_in, all");
+    }
+    const moduleFilter = rawModule && isBranchModule(rawModule) ? branchOffersModuleSql(rawModule) : undefined;
+
     const allBranches = await db
         .select({
             id: branches.id,
@@ -333,6 +342,7 @@ export const getRestaurantsBranches = async (req: Request, res: Response) => {
             lat: branches.lat,
             lng: branches.lng,
             status: branches.status,
+            modules: branches.modules,
             createdAt: branches.createdAt,
             city: {
                 id: cities.id,
@@ -351,12 +361,13 @@ export const getRestaurantsBranches = async (req: Request, res: Response) => {
         .leftJoin(cities, eq(branches.cityId, cities.id))
         .leftJoin(zones, eq(branches.zoneId, zones.id))
         .where(and(
-            eq(branches.restaurantId, restaurantId)
+            eq(branches.restaurantId, restaurantId),
             // eq(branches.status, "active")
+            moduleFilter
         ));
 
     return SuccessResponse(res, {
         message: "Restaurant branches fetched successfully",
-        data: allBranches
+        data: allBranches.map((b) => ({ ...b, modules: formatBranchModules(b.modules) }))
     });
 };

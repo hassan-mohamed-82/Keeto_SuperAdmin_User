@@ -25,6 +25,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { calculateDistance, isLocationInZone } from "../utils/geo";
 import { BadRequest } from "../Errors/BadRequest";
 import { NotFound } from "../Errors/NotFound";
+// Nearest serving branch = delivery coverage → only branches that offer the "delivery" module.
+import { branchOffersModuleSql } from "./branchModules.helper";
 
 // ─────────────────────────────────────────────
 // Types
@@ -328,7 +330,7 @@ export const findNearestServingBranches = async (
         db
             .select(branchSelect)
             .from(branches)
-            .where(and(inArray(branches.restaurantId, ids), eq(branches.status, "active"))),
+            .where(and(inArray(branches.restaurantId, ids), eq(branches.status, "active"), branchOffersModuleSql("delivery"))),
     ]);
 
     const feesByRestaurant = new Map<string, LoadedFee[]>();
@@ -377,7 +379,7 @@ export const findNearestServingBranch = async (
         db
             .select(branchSelect)
             .from(branches)
-            .where(and(eq(branches.restaurantId, restaurantId), eq(branches.status, "active"))),
+            .where(and(eq(branches.restaurantId, restaurantId), eq(branches.status, "active"), branchOffersModuleSql("delivery"))),
     ]);
 
     return pickNearestServingBranch(point, feeRows as LoadedFee[], branchRows as LoadedBranch[], opts);

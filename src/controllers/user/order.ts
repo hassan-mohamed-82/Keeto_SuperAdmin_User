@@ -38,6 +38,7 @@ import { sendPushNotification } from "../../utils/notifications";
 import { calculateDistance, isLocationInZone } from "../../utils/geo";
 import { validateUserPhone } from "../../utils/userPhoneCheck";
 import { type ServiceModule } from "../../helpers/pricing.helper";
+import { assertBranchOffersModule } from "../../helpers/branchModules.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import { resolveOrderTaxes } from "../../helpers/tax.helper";
 import { CHECKOUT_ORDER_SOURCES } from "../../types/orderSources";
@@ -281,6 +282,9 @@ export const checkout = async (req: Request | any, res: Response) => {
         resolvedOrderType,
     } = validateOperatingHoursAndChannel(settings, schedulesList, orderType, isCashPayment);
 
+    // 7b. Branch modules: the selected branch must offer this order type (delivery / takeaway / dine_in)
+    await assertBranchOffersModule(branchId, resolvedOrderType, restaurantId);
+
     // 8. Branch Resolution for Pricing
     const serviceModule = resolvedOrderType as ServiceModule;
     const pricingBranchId = await resolveBranchForPricing(
@@ -421,6 +425,13 @@ export const checkout = async (req: Request | any, res: Response) => {
         branchSnapshotData,
         isFreeDelivery,
     } = deliveryResult;
+
+    // 15a. Branch modules: the branch the order will go to (resolved from branchId or addressId)
+    // must offer this order type. Explicit branchId was already checked in 7b.
+    const finalOrderBranchId = resolvedBranchId || pricingBranchId;
+    if (finalOrderBranchId && finalOrderBranchId !== branchId) {
+        await assertBranchOffersModule(finalOrderBranchId, resolvedOrderType, restaurantId);
+    }
 
     // 15b. Taxes (only ACTIVE taxes). "exclude" taxes are added to the total,
     // "include" taxes are already inside the food prices (display only).

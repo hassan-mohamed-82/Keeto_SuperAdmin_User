@@ -12,6 +12,9 @@ import {
 import { sql } from "drizzle-orm";
 import { cities, food, ingredients, restaurants, zones } from "../../schema";
 
+export const BRANCH_MODULES = ["delivery", "takeaway", "dine_in"] as const;
+export type BranchModule = (typeof BRANCH_MODULES)[number];
+
 export const branches = mysqlTable("branches", {
     id: char("id", { length: 36 }).primaryKey().default(sql`(UUID())`),
     restaurantId: char("restaurant_id", { length: 36 }).references(() => restaurants.id).notNull(),
@@ -30,6 +33,9 @@ export const branches = mysqlTable("branches", {
     cash_status: boolean("cash_status").default(true),
     visa_status: boolean("visa_status").default(true),
     status: mysqlEnum("status", ["active", "inactive"]).default("active"),
+    // Service modules this branch offers: any of "delivery" | "takeaway" | "dine_in".
+    // Default = all modules. NULL (rows before the column existed) is treated as all modules.
+    modules: json("modules").$type<BranchModule[]>().$defaultFn(() => [...BRANCH_MODULES]),
     createdAt: timestamp("created_at").defaultNow(),
 });
 

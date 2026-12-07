@@ -81,6 +81,7 @@ import {
 } from "../../helpers/weightCart.helper";
 import { resolveFirstOrderDiscount } from "../../helpers/firstOrderDiscount.helper";
 import { resolveOrderTaxes } from "../../helpers/tax.helper";
+import { assertBranchOffersModule } from "../../helpers/branchModules.helper";
 import {
     expandAndNormalizeVariationInputs,
     validateFoodVariationsSelection,
@@ -174,11 +175,15 @@ const resolveCartBranch = async (req: any, restaurantId: string, userId?: string
         },
     });
     const isNearestFlow = isAggregatorSource(params.orderSource);
+    // Aggregator: always delivery (delivery-only flow). Others: unchanged.
+    const serviceModule = (isNearestFlow ? "delivery" : (params.serviceModule as ServiceModule) || null) as ServiceModule | null;
+
+    // Branch modules: the branch (from branchId, addressId or nearest location) must offer the chosen module.
+    await assertBranchOffersModule(ctx.branchId, serviceModule, restaurantId);
 
     return {
         branchId: ctx.branchId,
-        // Aggregator: always delivery (delivery-only flow). Others: unchanged.
-        serviceModule: (isNearestFlow ? "delivery" : (params.serviceModule as ServiceModule) || null) as ServiceModule | null,
+        serviceModule,
         resolvedBy: ctx.resolvedBy,
         nearestBranch: ctx.nearestBranch,
     };
@@ -1632,6 +1637,12 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         const [offer] = await db.select().from(offers).where(eq(offers.id, cartItem.offerId)).limit(1);
         if (!offer) throw new BadRequest("Offer not found");
         if (offer.status !== "active") throw new BadRequest("Offer is no longer active");
+        // Branch modules: branch (sent or stored) must offer the module (sent or stored)
+        await assertBranchOffersModule(
+            branchId || cartItem.branchId,
+            serviceModule || cartItem.serviceModule,
+            cartItem.restaurantId
+        );
         const newQty = quantity != null ? Number(quantity) : cartItem.quantity;
         const unitPrice = parseFloat(offer.price);
         const priceCents = Math.round(unitPrice * 100);
@@ -1679,6 +1690,9 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         // addressId (old behavior) or lat+lng / aggregator address → nearest branch
         resolvedBranchId = (await resolveCartBranch(req, itemFood.restaurantid, userId)).branchId;
     }
+
+    // Branch modules: branch (branchId / stored / from addressId) must offer the module (sent or stored)
+    await assertBranchOffersModule(resolvedBranchId, serviceModule || cartItem.serviceModule, itemFood.restaurantid);
 
     // ─── Validate subcategory-branch availability ─────────────────────
     if (resolvedBranchId && itemFood.subcategoryid) {
@@ -2060,6 +2074,9 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
     } else {
         resolvedBranchId = await resolveBranchIdFromAddress(addressId, restaurantId);
     }
+
+    // Branch modules: the branch must offer the chosen serviceModule (delivery / takeaway / dine_in)
+    await assertBranchOffersModule(resolvedBranchId, serviceModule, restaurantId);
 
     let oldSubtotal = 0;
     let newSubtotal = 0;
