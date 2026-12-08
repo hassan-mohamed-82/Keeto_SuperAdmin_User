@@ -9,7 +9,10 @@ import { getAvailableDiscounts, applyPriorityDiscount } from "../../utils/discou
 import { getUnavailableBranchesForFoods, BranchInfo, isFoodUnavailableForBranch } from "../../helpers/food.helper";
 import { formatFoodsList } from "../../services/foodFormat";
 import { resolveBranchIdFromAddress, type ServiceModule } from "../../helpers/pricing.helper";
-import { resolveBranchContext, readLocationParams, formatBranchContext, isAggregatorSource } from "../../helpers/branchLocator.helper";
+import { resolveBranchContext, readLocationParams, formatBranchContext, isAggregatorSource, resolveUserLocation } from "../../helpers/branchLocator.helper";
+import { getAggregatorRestaurantsForLocation, type AggregatorOrderSource } from "./restaurantGroups";
+import { restaurantBusinessPlans } from "../../models/schema";
+import { ORDER_SOURCES, toPlatformType } from "../../types/orderSources";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 
 // ==========================================
@@ -83,9 +86,9 @@ export const getHomeScreen = async (req: Request, res: Response) => {
         callcenterphone: restaurants.callcenterphone,
         isBusy: sql<boolean>`CASE WHEN ${restaurantSettings.isBusy} = true THEN true ELSE false END`.as('isBusy'),
     })
-    .from(restaurants)
-    .leftJoin(restaurantSettings, eq(restaurantSettings.restaurantId, restaurants.id))
-    .where(eq(restaurants.status, "active"));
+        .from(restaurants)
+        .leftJoin(restaurantSettings, eq(restaurantSettings.restaurantId, restaurants.id))
+        .where(eq(restaurants.status, "active"));
 
     const popularRestaurants = restaurantsData.map(r => ({
         ...r,
@@ -124,12 +127,12 @@ export const getRestaurantsByCuisine = async (req: Request, res: Response) => {
         callcenterphone: restaurants.callcenterphone,
         isBusy: sql<boolean>`CASE WHEN ${restaurantSettings.isBusy} = true THEN true ELSE false END`.as('isBusy'),
     })
-    .from(restaurants)
-    .leftJoin(restaurantSettings, eq(restaurantSettings.restaurantId, restaurants.id))
-    .where(and(
-        eq(restaurants.status, "active"),
-        sql`JSON_CONTAINS(${restaurants.cuisineId}, ${JSON.stringify(cuisineId)})`
-    ));
+        .from(restaurants)
+        .leftJoin(restaurantSettings, eq(restaurantSettings.restaurantId, restaurants.id))
+        .where(and(
+            eq(restaurants.status, "active"),
+            sql`JSON_CONTAINS(${restaurants.cuisineId}, ${JSON.stringify(cuisineId)})`
+        ));
 
     const result = data.map(r => ({
         ...r,
@@ -513,7 +516,7 @@ export const getUserFavorites = async (req: Request, res: Response) => {
         conditions.push(eq(food.restaurantid, restaurantId));
     }
 
-    const favs = await db.select({
+    let favs = await db.select({
         favoriteId: favorites.id,
         restaurant: {
             id: restaurants.id,
@@ -547,6 +550,64 @@ export const getUserFavorites = async (req: Request, res: Response) => {
         .leftJoin(foodRestaurant, eq(food.restaurantid, foodRestaurant.id))
         .where(and(...conditions));
 
+    // ── Optional orderSource filter (not sent → everything exactly as before) ──
+    //   food_aggregator(_web): only restaurants the user can order from at their location
+    //     (lat/lng | addressId | users.lat/lng saved by /restaurant-groups/by-location),
+    //     same rules as /by-location; each item gets `nearestBranch`.
+    //   any other source: only restaurants sold on that platform (business plan).
+    const locationParams = readLocationParams(req);
+    const rawOrderSource = locationParams.orderSource ? String(locationParams.orderSource).trim().toLowerCase() : "";
+    let allowedRestaurants: Map<string, any> | null = null;
+    let favoritesLocation: any = null;
+
+    if (rawOrderSource) {
+        const favRestaurantIds = [
+            ...new Set(favs.map((f) => f.food?.restaurantId || f.restaurant?.id).filter(Boolean) as string[]),
+        ];
+
+        if (isAggregatorSource(rawOrderSource)) {
+            const location = await resolveUserLocation({
+                addressId: locationParams.addressId || null,
+                lat: locationParams.lat,
+                lng: locationParams.lng,
+                userId,
+                allowSavedLocation: true,
+                orderSource: rawOrderSource,
+            });
+            favoritesLocation = { lat: location.lat, lng: location.lng, addressId: location.addressId, source: location.source };
+            allowedRestaurants = await getAggregatorRestaurantsForLocation(
+                favRestaurantIds,
+                location,
+                rawOrderSource as AggregatorOrderSource,
+                userId
+            );
+        } else {
+            const normalized = rawOrderSource === "mykeeto" ? "my_keeto" : rawOrderSource;
+            if (!(ORDER_SOURCES as readonly string[]).includes(normalized)) {
+                throw new BadRequest(`Invalid orderSource. Allowed: ${ORDER_SOURCES.join(", ")}`);
+            }
+            const platformType = toPlatformType(normalized);
+            const plans = favRestaurantIds.length
+                ? await db
+                    .select({ restaurantId: restaurantBusinessPlans.restaurantId, mykeetoStatus: restaurantBusinessPlans.mykeetoStatus })
+                    .from(restaurantBusinessPlans)
+                    .where(and(inArray(restaurantBusinessPlans.restaurantId, favRestaurantIds), eq(restaurantBusinessPlans.platformType, platformType)))
+                : [];
+            const isMykeeto = platformType === "mykeeto" || platformType === "mykeeto_web";
+            allowedRestaurants = new Map(
+                plans
+                    .filter((p) => !isMykeeto || (p.mykeetoStatus ?? "active") === "active")
+                    .map((p) => [p.restaurantId, null])
+            );
+        }
+
+        const allowed = allowedRestaurants;
+        favs = favs.filter((f) => {
+            const rId = f.food?.id ? f.food.restaurantId : f.restaurant?.id;
+            return Boolean(rId && allowed.has(rId));
+        });
+    }
+
     // Get unique restaurant IDs from both restaurant favorites and favorited foods
     const uniqueRestaurants = [
         ...new Set(
@@ -561,8 +622,22 @@ export const getUserFavorites = async (req: Request, res: Response) => {
         discountsByRestaurant.set(rId, await getAvailableDiscounts(rId as string));
     }
 
-    const result = {
-        restaurants: favs.filter(f => f.restaurant?.id != null).map(f => f.restaurant),
+    // Aggregator only: nearest delivering branch per restaurant (send its id as branchId to menu / cart / checkout)
+    const isAggregatorFavorites = Boolean(favoritesLocation);
+    const nearestBranchOf = (rId?: string | null) =>
+        isAggregatorFavorites && rId ? allowedRestaurants?.get(rId)?.nearestBranch ?? null : undefined;
+
+    const result: any = {
+        restaurants: favs.filter(f => f.restaurant?.id != null).map(f =>
+            isAggregatorFavorites
+                ? {
+                    ...f.restaurant,
+                    nearestBranch: nearestBranchOf(f.restaurant?.id),
+                    isOpenNow: allowedRestaurants?.get(f.restaurant!.id!)?.isOpenNow ?? null,
+                    canDeliveryNow: allowedRestaurants?.get(f.restaurant!.id!)?.canDeliveryNow ?? null,
+                }
+                : f.restaurant
+        ),
         foods: favs.filter(f => f.food?.id != null).map(f => {
             const foodObj = f.food as any;
             const restId = foodObj.restaurantId || f.restaurant?.id || null;
@@ -583,10 +658,16 @@ export const getUserFavorites = async (req: Request, res: Response) => {
                 discountPrice: finalDiscountPrice,
                 discountNote,
                 discountType: foodObj.discountType,
-                discountValue: foodObj.discountValue
+                discountValue: foodObj.discountValue,
+                ...(isAggregatorFavorites ? { nearestBranch: nearestBranchOf(restId) } : {}),
             };
         })
     };
+
+    if (isAggregatorFavorites) {
+        result.orderSource = rawOrderSource;
+        result.location = favoritesLocation;
+    }
 
     return SuccessResponse(res, { data: result });
 };

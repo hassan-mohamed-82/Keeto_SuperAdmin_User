@@ -41,7 +41,7 @@ import { toPlatformType, toSalesChannel } from "../../types/orderSources";
 // ==========================================
 // Food aggregator channels
 // ==========================================
-type AggregatorOrderSource = (typeof AGGREGATOR_ORDER_SOURCES)[number];
+export type AggregatorOrderSource = (typeof AGGREGATOR_ORDER_SOURCES)[number];
 
 /** This flow exists ONLY for food_aggregator / food_aggregator_web — orderSource is required. */
 const resolveAggregatorOrderSource = (raw: unknown): AggregatorOrderSource => {
@@ -168,6 +168,44 @@ const buildRestaurantCards = async (
     }
 
     return cards;
+};
+
+/**
+ * Food aggregator: which of `restaurantIds` the user at `location` can order from — the exact
+ * /by-location rules: inside an active restaurant group covering the user → restaurant active
+ * + aggregator plan active → a branch whose restaurant delivery zone covers the user.
+ * Returns restaurantId → card (with nearestBranch). Used by favorites.
+ */
+export const getAggregatorRestaurantsForLocation = async (
+    restaurantIds: string[],
+    location: UserLocation,
+    orderSource: AggregatorOrderSource,
+    userId?: string
+): Promise<Map<string, any>> => {
+    const wanted = new Set(restaurantIds.filter(Boolean));
+    if (wanted.size === 0) return new Map();
+
+    const activeGroups = await db
+        .select({
+            restaurants: restaurantGroups.restaurants,
+            coverageType: restaurantGroups.coverageType,
+            customCoordinates: restaurantGroups.customCoordinates,
+            customRadiusKm: restaurantGroups.customRadiusKm,
+        })
+        .from(restaurantGroups)
+        .where(eq(restaurantGroups.status, "active"));
+
+    const inUserGroups = new Set<string>();
+    for (const g of activeGroups) {
+        const covers = isLocationInZone(location.lat, location.lng, null, {
+            ...g,
+            customCoordinates: normalizeCoordinates(g.customCoordinates),
+        });
+        if (!covers) continue;
+        for (const id of parseJsonArray(g.restaurants)) if (wanted.has(id)) inUserGroups.add(id);
+    }
+
+    return buildRestaurantCards([...inUserGroups], location, orderSource, userId);
 };
 
 /** Open-for-delivery first, then nearest branch, then lowest delivery fee. */

@@ -41,7 +41,7 @@ import { type ServiceModule } from "../../helpers/pricing.helper";
 import { assertBranchOffersModule } from "../../helpers/branchModules.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import { resolveOrderTaxes } from "../../helpers/tax.helper";
-import { CHECKOUT_ORDER_SOURCES } from "../../types/orderSources";
+import { CHECKOUT_ORDER_SOURCES, ORDER_SOURCES, type OrderSource } from "../../types/orderSources";
 import { handleCancelledOrder, mapOrderSourceToPlatformType } from "../../services/restaurantWalletService";
 import {
     roundMoney,
@@ -595,10 +595,29 @@ export const checkout = async (req: Request | any, res: Response) => {
 // ==========================================
 // 2. Get Active Orders
 // ==========================================
+/**
+ * Optional `?orderSource=` filter for the user's order lists.
+ * Accepts one value or a comma-separated list (e.g. food_aggregator,food_aggregator_web).
+ * Not sent → no filter (all orders, as before).
+ */
+const parseOrderSourceFilter = (raw: unknown): OrderSource[] | null => {
+    if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+    const values = (Array.isArray(raw) ? raw : String(raw).split(","))
+        .map((v) => String(v).trim().toLowerCase())
+        .filter(Boolean)
+        .map((v) => (v === "mykeeto" ? "my_keeto" : v));
+    const invalid = values.filter((v) => !(ORDER_SOURCES as readonly string[]).includes(v));
+    if (invalid.length) {
+        throw new BadRequest(`Invalid orderSource: ${invalid.join(", ")}. Allowed: ${ORDER_SOURCES.join(", ")}`);
+    }
+    return [...new Set(values)] as OrderSource[];
+};
+
 export const getActiveOrders = async (req: Request | any, res: Response) => {
     if (!req.user) throw new UnauthorizedError("Unauthenticated");
     const userId = req.user.id;
     const { restaurantId } = req.query;
+    const orderSourceFilter = parseOrderSourceFilter(req.query.orderSource);
 
     const activeOrders = await db
         .select({
@@ -639,6 +658,7 @@ export const getActiveOrders = async (req: Request | any, res: Response) => {
             and(
                 eq(orders.userId, userId),
                 restaurantId ? eq(orders.restaurantId, String(restaurantId)) : undefined,
+                orderSourceFilter ? inArray(orders.orderSource, orderSourceFilter) : undefined,
                 ne(orders.paymentStatus, "pending_payment"),
                 ne(orders.status, "failed"),
                 inArray(orders.status, ["pending", "accepted", "preparing", "out_for_delivery"])
@@ -722,6 +742,7 @@ export const getOrderHistory = async (req: Request | any, res: Response) => {
     if (!req.user) throw new UnauthorizedError("Unauthenticated");
     const userId = req.user.id;
     const { restaurantId } = req.query;
+    const orderSourceFilter = parseOrderSourceFilter(req.query.orderSource);
 
     const historyOrders = await db
         .select({
@@ -764,6 +785,7 @@ export const getOrderHistory = async (req: Request | any, res: Response) => {
             and(
                 eq(orders.userId, userId),
                 restaurantId ? eq(orders.restaurantId, String(restaurantId)) : undefined,
+                orderSourceFilter ? inArray(orders.orderSource, orderSourceFilter) : undefined,
                 ne(orders.status, "failed"),
                 inArray(orders.status, ["delivered", "cancelled", "refund"])
             )

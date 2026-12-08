@@ -224,6 +224,47 @@
           "raw": "{\n  \"orderSource\": \"{{orderSource}}\",\n  \"orderType\": \"delivery\",\n  \"paymentMethod\": \"cash\",\n  \"addressId\": \"{{addressId}}\",\n  \"branchId\": \"{{branchId}}\",\n  \"idempotencyKey\": \"{{$guid}}\",\n  \"note\": \"\"\n}"
         }
       }
+    },
+    {
+      "name": "11. Active orders (filtered by orderSource; omit = all)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/order/active?orderSource=food_aggregator,food_aggregator_web",
+          "host": ["{{baseUrl}}"],
+          "path": ["order", "active"],
+          "query": [{ "key": "orderSource", "value": "food_aggregator,food_aggregator_web", "description": "one value or comma-separated; omit for all orders" }]
+        }
+      }
+    },
+    {
+      "name": "12. Order history (filtered by orderSource; omit = all)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/order/history?orderSource={{orderSource}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["order", "history"],
+          "query": [{ "key": "orderSource", "value": "{{orderSource}}" }]
+        }
+      }
+    },
+    {
+      "name": "13. Favorites (aggregator: filtered by location, lat/lng optional → saved users.lat/lng)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/favlist?orderSource={{orderSource}}&lat={{lat}}&lng={{lng}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["favlist"],
+          "query": [
+            { "key": "orderSource", "value": "{{orderSource}}" },
+            { "key": "lat", "value": "{{lat}}", "description": "optional — falls back to addressId, then the saved user location" },
+            { "key": "lng", "value": "{{lng}}" },
+            { "key": "addressId", "value": "{{addressId}}", "disabled": true }
+          ]
+        }
+      }
     }
   ]
 }
