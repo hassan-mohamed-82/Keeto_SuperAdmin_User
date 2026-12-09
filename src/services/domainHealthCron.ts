@@ -228,7 +228,11 @@ async function runProvisioningRetry() {
           if (result.success) {
             await db
               .update(restaurantDomains)
-              .set({ sslStatus: "active", lastError: null })
+              .set({
+                sslStatus: "active",
+                provisionStatus: "done",
+                lastError: null,
+              })
               .where(eq(restaurantDomains.id, record.id));
           }
 
