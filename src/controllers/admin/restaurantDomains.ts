@@ -144,14 +144,42 @@ export const resolveDomain = async (req: Request, res: Response) => {
     )
     .limit(1);
 
-  if (!rows.length || !rows[0].restaurantSlug) {
+  if (!rows.length) {
     domainResolutionCache.setNegative(host);
     res.status(404).json({ error: "Domain not found" });
     return;
   }
 
+  let resolvedSlug = rows[0].restaurantSlug;
+  if (!resolvedSlug) {
+    const base =
+      (rows[0].name || "")
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\u0600-\u06FF]+/g, "-")
+        .replace(/^-+|-+$/g, "") || `restaurant-${rows[0].id.slice(0, 8)}`;
+
+    let candidate = base;
+    let counter = 1;
+    while (true) {
+      const [dup] = await db
+        .select({ id: restaurants.id })
+        .from(restaurants)
+        .where(eq(restaurants.slug, candidate))
+        .limit(1);
+      if (!dup) break;
+      candidate = `${base}-${counter++}`;
+    }
+
+    await db
+      .update(restaurants)
+      .set({ slug: candidate })
+      .where(eq(restaurants.id, rows[0].id));
+    resolvedSlug = candidate;
+  }
+
   const result = {
-    restaurantSlug: rows[0].restaurantSlug,
+    restaurantSlug: resolvedSlug,
     name: rows[0].name,
     id: rows[0].id,
   };

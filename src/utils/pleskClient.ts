@@ -356,11 +356,25 @@ async function provisionSite(
       });
     }
 
+    // Ensure Plesk DNS zone is enabled & has A records for managed domains
+    if (manageDns && source === "managed" && serverIp) {
+      await pleskCli("dns", ["--on", domain]).catch(() => {});
+      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => {});
+      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => {});
+    }
+
     currentStep = "site_created";
   }
 
   // ── Step 2: dns_check ──────────────────────────────────────────────────
   if (currentStep === "site_created") {
+    // Also ensure Plesk DNS is enabled on retry in case DNS was off before
+    if (manageDns && source === "managed" && serverIp) {
+      await pleskCli("dns", ["--on", domain]).catch(() => {});
+      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => {});
+      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => {});
+    }
+
     const points = await pointsToServer(domain);
     if (!points) {
       // Not pointing yet – wait for DNS, cron will retry
@@ -412,11 +426,20 @@ async function provisionSite(
       }
     }
 
-    const sslResult = await pleskCli("extension", leParams);
+    let sslResult = await pleskCli("extension", leParams);
+
+    // If Plesk cached a stale/expired ACME order URL (HTTP 404 gone), retry with --renew
+    if (
+      sslResult.code !== 0 &&
+      /is gone \(HTTP 404\)|acme\/order/i.test(sslResult.stderr || sslResult.stdout || "")
+    ) {
+      sslResult = await pleskCli("extension", [...leParams, "--renew"]);
+    }
 
     if (sslResult.code !== 0) {
       const errMsg = sslResult.stderr || sslResult.stdout || "Unknown SSL error";
-      const isRateLimit = isRateLimitError(errMsg);
+      const isTransient =
+        isRateLimitError(errMsg) || /is gone \(HTTP 404\)|acme\/order/i.test(errMsg);
       // Clean error – never include secrets
       const cleanError = `Let's Encrypt failed: ${errMsg.substring(0, 400)}`;
 
@@ -425,7 +448,7 @@ async function provisionSite(
         lastError: cleanError,
         // Keep provisionStep at 'dns_check' so next retry re-attempts cert
         provisionStep: "dns_check",
-        provisionStatus: isRateLimit ? "running" : "failed",
+        provisionStatus: isTransient ? "running" : "failed",
       });
 
       return {
