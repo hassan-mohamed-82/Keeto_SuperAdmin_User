@@ -15,7 +15,9 @@
     { "key": "branchId", "value": "" },
     { "key": "foodId", "value": "" },
     { "key": "cartItemId", "value": "" },
-    { "key": "addressId", "value": "" }
+    { "key": "addressId", "value": "" },
+    { "key": "cuisineId", "value": "" },
+    { "key": "categoryId", "value": "" }
   ],
   "auth": {
     "type": "bearer",
@@ -246,6 +248,38 @@
           "host": ["{{baseUrl}}"],
           "path": ["order", "history"],
           "query": [{ "key": "orderSource", "value": "{{orderSource}}" }]
+        }
+      }
+    },
+    {
+      "name": "14. Restaurants by cuisine (aggregator: filtered by location)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/home/cuisines/{{cuisineId}}/restaurants?orderSource={{orderSource}}&lat={{lat}}&lng={{lng}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["home", "cuisines", "{{cuisineId}}", "restaurants"],
+          "query": [
+            { "key": "orderSource", "value": "{{orderSource}}" },
+            { "key": "lat", "value": "{{lat}}", "description": "optional — falls back to addressId, then saved user location" },
+            { "key": "lng", "value": "{{lng}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "15. Foods by category (aggregator: filtered + priced at nearest branch)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/home/categories/{{categoryId}}/items?orderSource={{orderSource}}&lat={{lat}}&lng={{lng}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["home", "categories", "{{categoryId}}", "items"],
+          "query": [
+            { "key": "orderSource", "value": "{{orderSource}}" },
+            { "key": "lat", "value": "{{lat}}" },
+            { "key": "lng", "value": "{{lng}}" }
+          ]
         }
       }
     },

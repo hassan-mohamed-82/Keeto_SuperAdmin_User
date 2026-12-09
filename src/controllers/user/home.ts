@@ -104,6 +104,41 @@ export const getHomeScreen = async (req: Request, res: Response) => {
     });
 };
 
+/**
+ * Food aggregator only: restaurants (of `restaurantIds`) the user can order from at their location
+ * (lat/lng → addressId → users.lat/lng saved by /restaurant-groups/by-location), same rules as /by-location.
+ * Returns null when orderSource is not food_aggregator(_web) → caller keeps its legacy behavior.
+ */
+const resolveAggregatorRestaurants = async (
+    req: Request,
+    restaurantIds: string[],
+    userId?: string
+): Promise<{ allowed: Map<string, any>; location: any; orderSource: string } | null> => {
+    const params = readLocationParams(req);
+    const orderSource = String(params.orderSource ?? "").trim().toLowerCase();
+    if (!isAggregatorSource(orderSource)) return null;
+
+    const location = await resolveUserLocation({
+        addressId: params.addressId || null,
+        lat: params.lat,
+        lng: params.lng,
+        userId,
+        allowSavedLocation: true,
+        orderSource,
+    });
+    const allowed = await getAggregatorRestaurantsForLocation(
+        [...new Set(restaurantIds.filter(Boolean))],
+        location,
+        orderSource as AggregatorOrderSource,
+        userId
+    );
+    return {
+        allowed,
+        orderSource,
+        location: { lat: location.lat, lng: location.lng, addressId: location.addressId, source: location.source },
+    };
+};
+
 // ==========================================
 // 2. Restaurants by Cuisine
 // ==========================================
@@ -133,6 +168,28 @@ export const getRestaurantsByCuisine = async (req: Request, res: Response) => {
             eq(restaurants.status, "active"),
             sql`JSON_CONTAINS(${restaurants.cuisineId}, ${JSON.stringify(cuisineId)})`
         ));
+
+    // Food aggregator: only restaurants delivering to the user's location (+ nearestBranch). Others unchanged.
+    const aggregator = await resolveAggregatorRestaurants(req, data.map((r) => r.id), userId);
+    if (aggregator) {
+        const result = data
+            .filter((r) => aggregator.allowed.has(r.id))
+            .map((r) => {
+                const card = aggregator.allowed.get(r.id);
+                return {
+                    ...r,
+                    isFavorite: userId ? favoriteRestaurantIds.has(r.id) : false,
+                    isOpenNow: card.isOpenNow,
+                    canDeliveryNow: card.canDeliveryNow,
+                    nearestBranch: card.nearestBranch,
+                };
+            })
+            .sort((a, b) => {
+                if (a.canDeliveryNow !== b.canDeliveryNow) return a.canDeliveryNow ? -1 : 1;
+                return (a.nearestBranch?.distanceKm ?? Infinity) - (b.nearestBranch?.distanceKm ?? Infinity);
+            });
+        return SuccessResponse(res, { data: result });
+    }
 
     const result = data.map(r => ({
         ...r,
@@ -225,14 +282,23 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
         });
     }
 
+    // Food aggregator: only foods of restaurants delivering to the user's location,
+    // priced at the nearest branch (delivery). Others unchanged.
+    const aggregator = await resolveAggregatorRestaurants(req, [...foodsByRestaurant.keys()], userId);
+
     const result: any[] = [];
     for (const [rId, rFoods] of foodsByRestaurant.entries()) {
-        const formatted = await formatFoodsList(
-            rFoods,
-            rId,
-            userId,
-            favoriteFoodIds
-        );
+        const card = aggregator ? aggregator.allowed.get(rId) : null;
+        if (aggregator && !card) continue;
+
+        const formatted = aggregator
+            ? await formatFoodsList(rFoods, rId, userId, favoriteFoodIds, card.nearestBranch.id, "delivery")
+            : await formatFoodsList(
+                rFoods,
+                rId,
+                userId,
+                favoriteFoodIds
+            );
         for (const item of formatted) {
             const rest = restaurantMetaMap.get(item.id);
             result.push({
@@ -255,6 +321,7 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
                 unavailableBranches: item.unavailableBranches,
                 variations: item.variations,
                 addons: item.addons,
+                ...(card ? { nearestBranch: card.nearestBranch, canDeliveryNow: card.canDeliveryNow } : {}),
             });
         }
     }
