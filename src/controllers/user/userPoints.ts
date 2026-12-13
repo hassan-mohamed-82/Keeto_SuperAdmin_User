@@ -4,7 +4,6 @@ import {
     pointsProducts,
     food,
     userRestaurantPoints,
-    userPointsTransactions,
     users,
     redeemRequests
 } from "../../models/schema";
@@ -163,15 +162,24 @@ export const generateRedeemCode = async (req: Request, res: Response) => {
             );
         }
 
+        // الرصيد المتوقع بعد الاستبدال (للعرض فقط) — الخصم الفعلي وتسجيل المعاملة
+        // يتمان عند قبول المطعم للكود، وليس هنا
         const balanceAfter = currentBalance - pointsNeeded;
 
-        // B. خصم النقاط من رصيد المستخدم
-        // await tx
-        //     .update(userRestaurantPoints)
-        //     .set({ points: balanceAfter, updatedAt: now })
-        //     .where(eq(userRestaurantPoints.id, userPointsRecord.id));
+        // B. إلغاء أي كود استبدال سابق ما زال pending لنفس العميل في نفس المطعم
+        // حتى لا يمتلك العميل أكثر من كود فعال على نفس الرصيد
+        await tx
+            .update(redeemRequests)
+            .set({ status: "cancelled", updatedAt: now })
+            .where(
+                and(
+                    eq(redeemRequests.userId, userId),
+                    eq(redeemRequests.restaurantId, restaurantId),
+                    eq(redeemRequests.status, "pending")
+                )
+            );
 
-        // C. إنشاء طلب الاستبدال في جدول redeem_requests فقط (بدون إنشاء أوردر)
+        // C. إنشاء طلب الاستبدال في جدول redeem_requests فقط (بدون إنشاء أوردر أو خصم نقاط)
         await tx.insert(redeemRequests).values({
             id: redeemRequestId,
             userId,
@@ -185,18 +193,8 @@ export const generateRedeemCode = async (req: Request, res: Response) => {
             updatedAt: now,
         });
 
-        // D. تسجيل المعاملة في سجل النقاط (مرتبطة بـ redeemRequestId بدلاً من orderId)
-        await tx.insert(userPointsTransactions).values({
-            id: uuidv4(),
-            userId,
-            restaurantId,
-            type: "redeem",
-            points: pointsNeeded,
-            balanceBefore: currentBalance,
-            balanceAfter,
-            note: `Redeemed points for item: ${pointsProd.foodName} (Code: ${redeemCode})`,
-            createdAt: now,
-        });
+        // ملاحظة: لا يتم تسجيل أي معاملة في user_points_transactions هنا،
+        // لأن النقاط لم تُخصم بعد. المعاملة تُسجل مرة واحدة عند قبول المطعم للكود.
 
         return {
             redeemRequestId,
