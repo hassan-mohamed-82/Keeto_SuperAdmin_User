@@ -61,8 +61,8 @@ export const restaurants = mysqlTable("restaurants", {
     // Store identifiers used to pull download stats (Google Play package name / App Store numeric Apple ID)
     androidPackageName: varchar("android_package_name", { length: 255 }).unique(),
     appleAppId: varchar("apple_app_id", { length: 20 }).unique(),
-    iosFirebaseProject: varchar("ios_firebase_project", { length: 50 }).notNull().default("secondary"),
-    androidFirebaseProject: varchar("android_firebase_project", { length: 50 }).notNull().default("secondary"),
+    iosFirebaseProject: varchar("ios_firebase_project", { length: 50 }).notNull().default("third"),
+    androidFirebaseProject: varchar("android_firebase_project", { length: 50 }).notNull().default("third"),
 
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),

@@ -104,6 +104,7 @@ import admin from "firebase-admin";
 const PROJECTS: Record<string, string> = {
   primary: "FIREBASE",
   secondary: "FIREBASE2",
+  third: "FIREBASE3",
 };
 
 // المشروع اللي فيه تطبيقات الأدمن (Android + iOS)
