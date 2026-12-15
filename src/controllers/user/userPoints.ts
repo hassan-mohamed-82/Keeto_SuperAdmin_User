@@ -7,9 +7,9 @@ import {
     users,
     redeemRequests
 } from "../../models/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, gt, desc } from "drizzle-orm";
 import { SuccessResponse } from "../../utils/response";
-import { NotFound, UnauthorizedError, BadRequest } from "../../Errors";
+import { NotFound, UnauthorizedError, BadRequest, ConflictError } from "../../Errors";
 import { v4 as uuidv4 } from "uuid";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 
@@ -154,6 +154,34 @@ export const generateRedeemCode = async (req: Request, res: Response) => {
             .for("update")
             .limit(1);
 
+        // B. منع إنشاء كود جديد طالما يوجد كود سابق pending ولم تنتهِ صلاحيته
+        // لنفس العميل في نفس المطعم (الفحص بعد القفل لمنع الطلبات المتزامنة)
+        const [activeRequest] = await tx
+            .select({
+                redeemRequestId: redeemRequests.id,
+                foodId: redeemRequests.foodId,
+                redeemCode: redeemRequests.code,
+                redeemCodeExpiresAt: redeemRequests.expiresAt,
+            })
+            .from(redeemRequests)
+            .where(
+                and(
+                    eq(redeemRequests.userId, userId),
+                    eq(redeemRequests.restaurantId, restaurantId),
+                    eq(redeemRequests.status, "pending"),
+                    gt(redeemRequests.expiresAt, now)
+                )
+            )
+            .orderBy(desc(redeemRequests.expiresAt))
+            .limit(1);
+
+        if (activeRequest) {
+            throw new ConflictError(
+                "You already have a pending redeem code. Please use it or wait until it expires before requesting a new one",
+                activeRequest
+            );
+        }
+
         const currentBalance = userPointsRecord?.points ?? 0;
 
         if (!userPointsRecord || currentBalance < pointsNeeded) {
@@ -166,11 +194,10 @@ export const generateRedeemCode = async (req: Request, res: Response) => {
         // يتمان عند قبول المطعم للكود، وليس هنا
         const balanceAfter = currentBalance - pointsNeeded;
 
-        // B. إلغاء أي كود استبدال سابق ما زال pending لنفس العميل في نفس المطعم
-        // حتى لا يمتلك العميل أكثر من كود فعال على نفس الرصيد
+        // C. أي كود سابق ما زال pending هنا انتهت صلاحيته بالفعل، فنحدّث حالته إلى expired
         await tx
             .update(redeemRequests)
-            .set({ status: "cancelled", updatedAt: now })
+            .set({ status: "expired", updatedAt: now })
             .where(
                 and(
                     eq(redeemRequests.userId, userId),
@@ -179,7 +206,7 @@ export const generateRedeemCode = async (req: Request, res: Response) => {
                 )
             );
 
-        // C. إنشاء طلب الاستبدال في جدول redeem_requests فقط (بدون إنشاء أوردر أو خصم نقاط)
+        // D. إنشاء طلب الاستبدال في جدول redeem_requests فقط (بدون إنشاء أوردر أو خصم نقاط)
         await tx.insert(redeemRequests).values({
             id: redeemRequestId,
             userId,
