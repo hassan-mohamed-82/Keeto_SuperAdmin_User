@@ -344,6 +344,8 @@ export const formatFoodsList = async (
             descriptionAr: row.descriptionAr,
             descriptionFr: row.descriptionFr,
             price: effectiveFoodPrice,
+            // display flag for the app; prices are always returned
+            hiddenprice: (row as any).foodHiddenprice ?? false,
             originalPrice: row.originalPrice,
             finalPrice: row.finalPrice,
             discountAmount: row.discountAmount,
@@ -378,6 +380,7 @@ export const formatFoodsList = async (
                 nameFr: row.subcategoryNameFr,
                 image: row.subcategoryImage || row.subcategoryimage || row.subcategory_image || null,
                 order_level: row.order_level,
+                hiddenprice: row.subcategoryHiddenprice ?? false,
             } : null,
         };
     }).filter(Boolean) as any[];

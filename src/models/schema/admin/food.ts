@@ -66,6 +66,7 @@ export const food = mysqlTable("food", {
 
     // Display ordering
     order_level: int("order_level").notNull().default(0),
+    hiddenprice: boolean("hidden_price").notNull().default(false), // display flag only, never used in pricing
 
     // Weight-based selling
     sold_by: mysqlEnum("sold_by", ["unit", "weight"]).notNull().default("unit"),

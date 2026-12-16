@@ -598,6 +598,7 @@ const buildOffersForRestaurants = async (
             foodName: food.name,
             foodNameAr: food.nameAr,
             foodNameFr: food.nameFr,
+            foodHiddenprice: food.hiddenprice,
             description: food.description,
             descriptionAr: food.descriptionAr,
             descriptionFr: food.descriptionFr,
@@ -622,6 +623,7 @@ const buildOffersForRestaurants = async (
             subcategoryNameAr: subcategories.nameAr,
             subcategoryNameFr: subcategories.nameFr,
             subcategoryImage: subcategories.image,
+            subcategoryHiddenprice: subcategories.hiddenprice,
             order_level: subcategories.order_Level,
         })
         .from(food)

@@ -25,6 +25,7 @@ export const subcategories = mysqlTable("subcategories", {
     addonsIds: json("addons_ids").$type<string[]>().default([]),
     priority: mysqlEnum("priority", ["low", "medium", "high"]).default("low"),
     order_Level: int("order_level").default(0), // تم تغيير الاسم هنا
+    hiddenprice: boolean("hidden_price").notNull().default(false), // display flag only, never used in pricing
     status: mysqlEnum("status", ["active", "inactive"]).default("active"),
     isOutOfStock: boolean("is_out_of_stock").default(false),
     isDeleted: boolean("is_deleted").notNull().default(false),

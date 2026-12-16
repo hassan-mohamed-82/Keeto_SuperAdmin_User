@@ -168,6 +168,7 @@ const formatBundleFoodItem = (
         descriptionAr: row.foodDescriptionAr || "",
         image: row.foodImage,
         originalPrice: Number(row.foodPrice),
+        hiddenprice: row.foodHiddenprice,
         isOutOfStock: Boolean(row.isOutOfStock),
         variations: formattedVariations,
         addons: formattedAddons,
@@ -235,6 +236,7 @@ export const getAllBundles = async (req: Request, res: Response) => {
                     foodDescriptionAr: food.descriptionAr,
                     foodImage: food.image,
                     foodPrice: food.price,
+                    foodHiddenprice: food.hiddenprice,
                     isOutOfStock: food.isOutOfStock,
                 })
                 .from(offerFoods)
@@ -351,6 +353,7 @@ export const getBundleById = async (req: Request, res: Response) => {
                 foodDescriptionAr: food.descriptionAr,
                 foodImage: food.image,
                 foodPrice: food.price,
+                foodHiddenprice: food.hiddenprice,
                 isOutOfStock: food.isOutOfStock,
             })
             .from(offerFoods)

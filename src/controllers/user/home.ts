@@ -213,6 +213,7 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
         foodName: food.name,
         foodNameAr: food.nameAr,
         foodNameFr: food.nameFr,
+        foodHiddenprice: food.hiddenprice,
         foodImage: food.image,
         description: food.description,
         descriptionAr: food.descriptionAr,
@@ -239,6 +240,7 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
         subcategoryNameAr: subcategories.nameAr,
         subcategoryNameFr: subcategories.nameFr,
         subcategoryImage: subcategories.image,
+        subcategoryHiddenprice: subcategories.hiddenprice,
         order_level: subcategories.order_Level,
 
         restaurantId: restaurants.id,
@@ -308,6 +310,8 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
                 foodNameFr: item.nameFr,
                 foodImage: item.image,
                 price: Number(item.price),
+                hiddenprice: item.hiddenprice,
+                subcategoryHiddenprice: item.subcategory?.hiddenprice ?? null,
                 discountPrice: item.discountPrice,
                 discountNote: item.discountNote,
                 restaurantId: rest?.restaurantId,
@@ -392,6 +396,7 @@ export const getRestaurantDetails = async (req: Request, res: Response) => {
             foodName: food.name,
             foodNameAr: food.nameAr,
             foodNameFr: food.nameFr,
+            foodHiddenprice: food.hiddenprice,
             description: food.description,
             descriptionAr: food.descriptionAr,
             descriptionFr: food.descriptionFr,
@@ -418,6 +423,7 @@ export const getRestaurantDetails = async (req: Request, res: Response) => {
             subcategoryNameAr: subcategories.nameAr,
             subcategoryNameFr: subcategories.nameFr,
             subcategoryImage: subcategories.image,
+            subcategoryHiddenprice: subcategories.hiddenprice,
             order_level: subcategories.order_Level,
         })
         .from(food)
@@ -605,6 +611,7 @@ export const getUserFavorites = async (req: Request, res: Response) => {
             nameAr: food.nameAr,
             nameFr: food.nameFr,
             price: food.price,
+            hiddenprice: food.hiddenprice,
             image: food.image,
             isOutOfStock: food.isOutOfStock,
             discountType: food.discount_type,

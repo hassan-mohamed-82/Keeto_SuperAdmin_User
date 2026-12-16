@@ -51,6 +51,7 @@ export const getRedeemableProducts = async (req: Request, res: Response) => {
             image: food.image,
             price: food.price,
             pointsEarned: food.points,
+            hiddenprice: food.hiddenprice,
             isOutOfStock: food.isOutOfStock,
         })
         .from(pointsProducts)

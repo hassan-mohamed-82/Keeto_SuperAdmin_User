@@ -24,6 +24,7 @@ async function resolveLinkData(
                 nameFr: subcategories.nameFr,
                 image: subcategories.image,
                 status: subcategories.status,
+                hiddenprice: subcategories.hiddenprice,
             })
             .from(subcategories)
             .where(and(eq(subcategories.id, subcategoryId), eq(subcategories.isDeleted, false)))
@@ -41,6 +42,7 @@ async function resolveLinkData(
                 image: food.image,
                 price: food.price,
                 offerPrice: food.offer_price,
+                hiddenprice: food.hiddenprice,
                 status: food.status,
             })
             .from(food)

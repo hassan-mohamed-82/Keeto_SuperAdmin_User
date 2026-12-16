@@ -41,6 +41,7 @@ export const getRecommendedFoodsForUser = async (req: Request, res: Response) =>
             foodName: food.name,
             foodNameAr: food.nameAr,
             foodNameFr: food.nameFr,
+            foodHiddenprice: food.hiddenprice,
             description: food.description,
             descriptionAr: food.descriptionAr,
             descriptionFr: food.descriptionFr,
@@ -64,6 +65,7 @@ export const getRecommendedFoodsForUser = async (req: Request, res: Response) =>
             subcategoryNameAr: subcategories.nameAr,
             subcategoryNameFr: subcategories.nameFr,
             subcategoryImage: subcategories.image,
+            subcategoryHiddenprice: subcategories.hiddenprice,
             order_level: subcategories.order_Level,
         })
         .from(recommendedFoods)
