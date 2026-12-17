@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { db } from "../../models/connection";
+import { effectiveLinkPrice, loadOptionAddonLinks } from "../../helpers/optionAddons.helper";
 import { cuisines, categories, restaurants, food, favorites, foodVariations, variationOptions, addons, adonescategory, subcategories, branchSubcategories, branches, restaurantSettings } from "../../models/schema";
 import { eq, and, like, or, sql, isNull, isNotNull, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
@@ -847,11 +848,32 @@ export const searchRestaurantWithMenu = async (req: Request, res: Response) => {
                     );
 
                     if (!exists) {
-                        currentVariation.options.push(o);
+                        currentVariation.options.push({ ...o, addons: [] });
                     }
                 }
             }
         }
+    }
+
+    // Addons offered only with a given option (active only, with the price for that option)
+    const searchOptionsById = new Map<string, any>();
+    for (const r of restaurantsMap.values()) {
+        for (const f of r.food.values()) {
+            for (const v of f.variations.values()) {
+                for (const o of v.options) searchOptionsById.set(o.id, o);
+            }
+        }
+    }
+    for (const link of await loadOptionAddonLinks(db, [...searchOptionsById.keys()])) {
+        if (link.status === "inactive") continue;
+        searchOptionsById.get(link.optionId).addons.push({
+            id: link.addonId,
+            name: link.name,
+            nameAr: link.nameAr,
+            nameFr: link.nameFr,
+            price: effectiveLinkPrice(link),
+            isRequired: link.isRequired,
+        });
     }
 
     const allRestaurants = Array.from(restaurantsMap.keys());

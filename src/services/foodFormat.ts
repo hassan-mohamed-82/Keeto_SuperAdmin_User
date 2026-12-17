@@ -13,6 +13,7 @@ import { eq, and, inArray, or, isNull } from "drizzle-orm";
 
 import { formatProductsWithDiscounts } from "./discount.service";
 import { getUnavailableBranchesForFoods, isFoodUnavailableForBranch, type BranchInfo } from "../helpers/food.helper";
+import { effectiveLinkPrice, loadOptionAddonLinks } from "../helpers/optionAddons.helper";
 import { pickBestOverride, parsePrice, cascadeOverrideCondition, type ServiceModule } from "../helpers/pricing.overrides";
 
 
@@ -171,6 +172,8 @@ export const formatFoodsList = async (
                 price_mode: v.priceMode || "fixed",
                 // weight-group options: the weight to send as `weight` (additionalPrice is an optional extra fee)
                 weight_value: v.weightValue ?? null,
+                // addons offered only when this option is selected (filled below)
+                addons: [],
             });
         }
     }
@@ -221,6 +224,21 @@ export const formatFoodsList = async (
                 nameAr: a.categoryNameAr,
                 nameFr: a.categoryNameFr
             } : null
+        });
+    }
+
+    // 2b. Addons linked to variation options (active only, with the price for that option)
+    const optionsById = new Map<string, any>();
+    for (const vars of foodVariationsMap.values()) {
+        for (const v of vars) for (const o of v.options) optionsById.set(o.id, o);
+    }
+    for (const link of await loadOptionAddonLinks(db, [...optionsById.keys()])) {
+        const addon = addonsMap.get(link.addonId);
+        if (!addon) continue;
+        optionsById.get(link.optionId).addons.push({
+            ...addon,
+            price: effectiveLinkPrice(link),
+            isRequired: link.isRequired,
         });
     }
 

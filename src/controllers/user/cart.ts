@@ -60,6 +60,7 @@ import {
     calculateCalculatedPrice,
     type ServiceModule,
 } from "../../helpers/pricing.helper";
+import { getAddonIds, loadFoodOptionAddons, resolveOptionAddons } from "../../helpers/optionAddons.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import {
     resolveBranchContext,
@@ -440,6 +441,14 @@ export const addToCart = async (req: Request | any, res: Response) => {
     const hasWeightOption = selectedWeightOptions.some(o => o.isWeightGroup);
 
     // ─── Addons validation ───────────────────────────────────────────
+    // Addons linked to the selected options: availability, required ones and their price
+    const optionAddons = resolveOptionAddons({
+        config: (await loadFoodOptionAddons(db, [foodId])).get(foodId),
+        selectedOptionIds: validatedVariations.map((v) => v.optionId),
+        addonIds: getAddonIds(safeAddons),
+    });
+    if (optionAddons.error) throw new BadRequest(optionAddons.error);
+
     let addonSnapshot: { addonId: string; name: string; nameAr: string; price: string }[] = [];
     if (safeAddons.length > 0) {
         const normalizedAddons = safeAddons.map((a: any) => {
@@ -452,7 +461,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
         const allowedAddonIds: string[] = Array.isArray(itemFood.addonsId) ? itemFood.addonsId : [];
         if (allowedAddonIds.length > 0) {
             for (const a of normalizedAddons) {
-                if (!allowedAddonIds.includes(a.addonId)) {
+                if (!allowedAddonIds.includes(a.addonId) && !optionAddons.prices.has(a.addonId)) {
                     throw new BadRequest(`Addon ${a.addonId} is not available for this food item`);
                 }
             }
@@ -466,7 +475,12 @@ export const addToCart = async (req: Request | any, res: Response) => {
                 throw new BadRequest(`Addon ${a.addonId} does not belong to this restaurant`);
             }
             if (dbAddon.status === "inactive") throw new BadRequest(`Addon "${dbAddon.name}" is currently unavailable`);
-            addonSnapshot.push({ addonId: dbAddon.id, name: dbAddon.name, nameAr: dbAddon.nameAr, price: dbAddon.price });
+            addonSnapshot.push({
+                addonId: dbAddon.id,
+                name: dbAddon.name,
+                nameAr: dbAddon.nameAr,
+                price: optionAddons.prices.get(dbAddon.id)?.toFixed(2) ?? dbAddon.price,
+            });
         }
     }
 
@@ -1047,6 +1061,8 @@ export const getCart = async (req: Request | any, res: Response) => {
         addonList.forEach(a => addonsDbMap.set(a.id, a));
     }
 
+    const optionAddonsByFood = await loadFoodOptionAddons(db, availableFoodIds);
+
     // ─── Calculate Live Prices with Branch & Channel Strategies ──────
     const itemsPrepped = await Promise.all(parsedItemsData.map(async (data) => {
         const { item, parsedVariations, parsedAddons } = data;
@@ -1061,9 +1077,15 @@ export const getCart = async (req: Request | any, res: Response) => {
             ? snapshotPricing(item, isWeightedRow)
             : null;
         // Live addon prices (same source as checkout), falling back to the stored snapshot.
+        const optionAddons = resolveOptionAddons({
+            config: item.foodId && !snapshot ? optionAddonsByFood.get(item.foodId) : undefined,
+            selectedOptionIds: extractOptionIds(parsedVariations),
+            addonIds: getAddonIds(parsedAddons),
+        });
         const liveAddonPrice = (a: any) => {
-            const dbAddon = addonsDbMap.get(a.addonId || a.id);
-            return Number(dbAddon?.price ?? a.price ?? 0);
+            const addonId = a.addonId || a.id;
+            const dbAddon = addonsDbMap.get(addonId);
+            return Number(optionAddons.prices.get(addonId) ?? dbAddon?.price ?? a.price ?? 0);
         };
         let liveVariantMap = new Map<string, { price: number; priceMode?: string }>();
 
@@ -1180,6 +1202,7 @@ export const getCart = async (req: Request | any, res: Response) => {
 
         return {
             ...data,
+            optionAddons,
             isWeightedRow,
             weightedExtras,
             optionDisplayPrice,
@@ -1218,7 +1241,8 @@ export const getCart = async (req: Request | any, res: Response) => {
         const {
             item, varPrice, currentBasePrice,
             priceChanged, channelAvailable, branchPrices, effectiveBranchId, effectiveServiceModule,
-            parsedVariations, parsedAddons, isWeightedRow, weightedExtras, optionDisplayPrice, liveAddonPrice
+            parsedVariations, parsedAddons, isWeightedRow, weightedExtras, optionDisplayPrice, liveAddonPrice,
+            optionAddons
         } = data;
 
         // ✅ FIX: don't silently drop a variation whose option/variation row was
@@ -1283,7 +1307,7 @@ export const getCart = async (req: Request | any, res: Response) => {
                 name: dbAddon.name,
                 nameAr: dbAddon.nameAr,
                 price: liveAddonPrice(a).toFixed(2),
-                isAvailable: true,
+                isAvailable: !optionAddons.invalidAddonIds.has(dbAddon.id),
             };
         });
 
@@ -1291,7 +1315,7 @@ export const getCart = async (req: Request | any, res: Response) => {
         const selectedVarIds = new Set(parsedVariations.map((v: any) => v.variationId).filter(Boolean));
         const hasMissingRequiredVariation = !item.weightRequestId && requiredVarsForFood.some(rv => !selectedVarIds.has(rv.id));
 
-        const itemIsAvailable = channelAvailable && !hasUnresolvedVariation && !hasUnresolvedAddon && !hasMissingRequiredVariation;
+        const itemIsAvailable = channelAvailable && !hasUnresolvedVariation && !hasUnresolvedAddon && !hasMissingRequiredVariation && !optionAddons.error;
 
         // Apply Priority Discount on current base price
         const resolvedPrice = resolvedByCartId.get(item.cartId);
@@ -1764,6 +1788,14 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         safeAddons = Array.isArray(existingAddons) ? existingAddons : [];
     }
 
+    // Addons linked to the selected options: availability, required ones and their price
+    const optionAddons = resolveOptionAddons({
+        config: (await loadFoodOptionAddons(db, [itemFood.id])).get(itemFood.id),
+        selectedOptionIds: safeVariations.map((v) => v.optionId),
+        addonIds: getAddonIds(safeAddons),
+    });
+    if (optionAddons.error) throw new BadRequest(optionAddons.error);
+
     let addonSnapshot: { addonId: string; name: string; nameAr: string; price: string }[] = [];
     if (safeAddons.length > 0) {
         const normalizedAddons = safeAddons.map((a: any) => {
@@ -1776,7 +1808,7 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         const allowedAddonIds: string[] = Array.isArray(itemFood.addonsId) ? itemFood.addonsId : [];
         if (allowedAddonIds.length > 0) {
             for (const a of normalizedAddons) {
-                if (!allowedAddonIds.includes(a.addonId)) throw new BadRequest(`Addon ${a.addonId} is not available for this food item`);
+                if (!allowedAddonIds.includes(a.addonId) && !optionAddons.prices.has(a.addonId)) throw new BadRequest(`Addon ${a.addonId} is not available for this food item`);
             }
         }
         const requestedAddonIds = [...new Set(normalizedAddons.map((a: any) => a.addonId))];
@@ -1788,7 +1820,12 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
                 throw new BadRequest(`Addon ${a.addonId} does not belong to this restaurant`);
             }
             if (dbAddon.status === "inactive") throw new BadRequest(`Addon "${dbAddon.name}" is currently unavailable`);
-            addonSnapshot.push({ addonId: dbAddon.id, name: dbAddon.name, nameAr: dbAddon.nameAr, price: dbAddon.price });
+            addonSnapshot.push({
+                addonId: dbAddon.id,
+                name: dbAddon.name,
+                nameAr: dbAddon.nameAr,
+                price: optionAddons.prices.get(dbAddon.id)?.toFixed(2) ?? dbAddon.price,
+            });
         }
     } else if (requestAddons === undefined) {
         const existingAddonSnapshot = deepParseJSON(cartItem.addons);
@@ -2084,6 +2121,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
     let hasUnavailableItems = false;
 
     const itemResults: any[] = [];
+    const optionAddonsByFood = await loadFoodOptionAddons(db, userCartItems.map((item) => item.foodId));
 
     for (const item of userCartItems) {
         if (item.offerId) {
@@ -2123,7 +2161,13 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
         const parsedAddons = Array.isArray(deepParseJSON(item.addons)) ? deepParseJSON(item.addons) : [];
 
         const optionIds = extractOptionIds(parsedVariations);
-        const addonTotal = parsedAddons.reduce((s: number, a: any) => s + Number(a.price || 0), 0);
+        const optionAddons = resolveOptionAddons({
+            config: item.weightRequestId && isWeightBoundRow(item) ? undefined : optionAddonsByFood.get(foodId),
+            selectedOptionIds: optionIds,
+            addonIds: getAddonIds(parsedAddons),
+        });
+        const addonPrice = (a: any) => Number(optionAddons.prices.get(a.addonId || a.id) ?? a.price ?? 0);
+        const addonTotal = parsedAddons.reduce((s: number, a: any) => s + addonPrice(a), 0);
 
         const priceResult = await calculateCalculatedPrice(
             foodId,
@@ -2137,7 +2181,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
         const isWeightedRow = item.weight != null;
         const newCalculatedUnitPrice = isWeightedRow ? priceResult.basePrice : priceResult.totalUnitPrice + addonTotal;
         const basePriceChanged = Math.abs(newCalculatedUnitPrice - storedUnitPrice) > 0.001;
-        const itemIsAvailable = priceResult.isAvailable;
+        const itemIsAvailable = priceResult.isAvailable && !optionAddons.error;
 
         if (basePriceChanged) isPriceChanged = true;
         if (!itemIsAvailable) hasUnavailableItems = true;
@@ -2151,7 +2195,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
                     const r = priceResult.variants.find(x => x.variantOptionId === v.optionId);
                     return { price: r?.price ?? Number(v.price ?? v.additionalPrice ?? 0), priceMode: r?.priceMode ?? v.priceMode ?? "fixed" };
                 }),
-                ...parsedAddons.map((a: any) => ({ price: Number(a.price || 0), priceMode: "fixed" })),
+                ...parsedAddons.map((a: any) => ({ price: addonPrice(a), priceMode: "fixed" })),
             ];
             oldTotal = parseFloat(item.totalPrice as string || "0");
             newTotal = weightedLineTotal(w, newCalculatedUnitPrice, extras, [], quantity);

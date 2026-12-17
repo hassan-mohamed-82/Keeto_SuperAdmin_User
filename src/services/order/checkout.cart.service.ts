@@ -34,6 +34,12 @@ import {
     type FoodVariationRule,
     type VariationOptionRule,
 } from "../../helpers/cartVariationValidation.helper";
+import {
+    getAddonIds,
+    loadFoodOptionAddons,
+    resolveOptionAddons,
+    type FoodOptionAddons,
+} from "../../helpers/optionAddons.helper";
 
 /**
  * Fetches user's cart, ensures it's not empty, and verifies the user is not blocked.
@@ -236,6 +242,8 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
         variationOptionsByFoodMap.set(fId, list);
     }
 
+    const foodOptionAddonsMap = await loadFoodOptionAddons(db, uniqueFoodIds);
+
     const optionsWithParentMap = new Map(optionsWithParent.map((o) => [o.optionId, o]));
     const addonsMap = new Map(addonsListDb.map((a) => [a.id, a]));
     const foodMap = new Map(foodItemsDb.map((f) => [f.id, f]));
@@ -258,6 +266,9 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
     }
 
     if (dbOfferFoodsForCheckout.length > 0) {
+        const bundleOptionAddons = await loadFoodOptionAddons(db, dbOfferFoodsForCheckout.map((f) => f.foodId));
+        for (const [foodId, config] of bundleOptionAddons) foodOptionAddonsMap.set(foodId, config);
+
         const bundleOptionIds = new Set<string>();
         const bundleAddonIds = new Set<string>();
 
@@ -328,6 +339,7 @@ export const fetchCartLookupMaps = async (checkoutCart: any[]) => {
         foodMap,
         foodVariationsMap,
         variationOptionsByFoodMap,
+        foodOptionAddonsMap,
         checkoutOffersMap,
         checkoutOfferFoodsMap,
     };
@@ -345,6 +357,7 @@ export const calculateCartPricingAndItems = async (params: {
     foodMap: Map<string, any>;
     foodVariationsMap?: Map<string, FoodVariationRule[]>;
     variationOptionsByFoodMap?: Map<string, VariationOptionRule[]>;
+    foodOptionAddonsMap?: Map<string, FoodOptionAddons>;
     pricingBranchId: string | null;
     serviceModule: ServiceModule;
     hasWeightedItems: boolean;
@@ -360,6 +373,7 @@ export const calculateCartPricingAndItems = async (params: {
         foodMap,
         foodVariationsMap,
         variationOptionsByFoodMap,
+        foodOptionAddonsMap,
         pricingBranchId,
         serviceModule,
         hasWeightedItems,
@@ -483,6 +497,22 @@ export const calculateCartPricingAndItems = async (params: {
             }
         }
 
+        // Addons linked to the selected options (rows locked to a weight request keep their snapshot)
+        const optionAddons = resolveOptionAddons({
+            config: snapshotRow ? undefined : foodOptionAddonsMap?.get(cartItem.foodId),
+            selectedOptionIds: optionIds,
+            addonIds: getAddonIds(parsedAddons),
+        });
+        if (optionAddons.error) {
+            return {
+                error: {
+                    status: 422,
+                    message: optionAddons.error,
+                    data: { affectedFoodId: cartItem.foodId, cartItemId: cartItem.id },
+                },
+            };
+        }
+
         let addonPrice = 0;
         for (const a of parsedAddons) {
             const addonId = a.addonId || a.id;
@@ -496,7 +526,9 @@ export const calculateCartPricingAndItems = async (params: {
                         },
                     };
                 }
-                const p = snapshotRow ? Number(a.price ?? 0) : parseFloat((dbAddon.price || "0") as string);
+                const p = snapshotRow
+                    ? Number(a.price ?? 0)
+                    : optionAddons.prices.get(addonId) ?? parseFloat((dbAddon.price || "0") as string);
                 addonPrice += p;
                 a.price = p.toString();
                 a.name = dbAddon.name;
@@ -717,12 +749,18 @@ export const calculateCartPricingAndItems = async (params: {
                 });
 
                 const rawBfAddonIds = parseJsonArray(bf.addonIds);
+                // Addons linked to the bundle's options use the price set on the link
+                const bundleAddonPrices = resolveOptionAddons({
+                    config: foodOptionAddonsMap?.get(bf.foodId),
+                    selectedOptionIds: Array.from(bfOptionIds),
+                    addonIds: rawBfAddonIds.map(String),
+                }).prices;
                 const bundleDetailedAddons: any[] = [];
                 let bundleAddonsPrice = 0;
                 for (const addonId of rawBfAddonIds) {
                     const dbAddon = addonsMap.get(String(addonId));
                     if (dbAddon) {
-                        const addonPrice = Number(dbAddon.price || 0);
+                        const addonPrice = bundleAddonPrices.get(dbAddon.id) ?? Number(dbAddon.price || 0);
                         bundleAddonsPrice += addonPrice;
                         bundleDetailedAddons.push({
                             addonId: dbAddon.id,

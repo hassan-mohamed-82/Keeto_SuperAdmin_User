@@ -20,6 +20,7 @@ import { NotFound } from "../../Errors/NotFound";
 import { BadRequest } from "../../Errors/BadRequest";
 import { v4 as uuidv4 } from "uuid";
 import { saveBase64Image, handleImageUpdate } from "../../utils/handleImages";
+import { attachOptionAddons, saveOptionAddons, validateVariationOptionAddons } from "../../helpers/optionAddons.helper";
 
 // =============================================
 // 🛠️ دالة مساعدة لاستخراج الإضافات بأي شكل (FormData أو JSON)
@@ -161,6 +162,8 @@ export const createFood = async (req: Request, res: Response) => {
         }
     }
 
+    const optionAddons = await validateVariationOptionAddons(db, restaurantid, variations);
+
     let imageUrl: string = "";
 
     if (image) {
@@ -204,7 +207,7 @@ export const createFood = async (req: Request, res: Response) => {
 
     // variations tables
     if (variations && Array.isArray(variations)) {
-        for (const variation of variations) {
+        for (const [variationIndex, variation] of variations.entries()) {
             const variationId = uuidv4();
 
             await db.insert(foodVariations).values({
@@ -221,8 +224,10 @@ export const createFood = async (req: Request, res: Response) => {
             });
 
             if (variation.options && Array.isArray(variation.options)) {
-                for (const option of variation.options) {
+                for (const [optionIndex, option] of variation.options.entries()) {
+                    const optionId = uuidv4();
                     await db.insert(variationOptions).values({
+                        id: optionId,
                         variationId,
                         optionName: option.optionName,
                         optionNameAr: option.optionNameAr,
@@ -231,6 +236,8 @@ export const createFood = async (req: Request, res: Response) => {
                         status: option.status !== undefined ? option.status : true,
                         isDefault: option.isDefault !== undefined ? option.isDefault : false,
                     });
+                    const links = optionAddons.get(`${variationIndex}:${optionIndex}`);
+                    if (links?.length) await saveOptionAddons(db, optionId, links);
                 }
             }
         }
@@ -410,7 +417,7 @@ export const getFoodById = async (req: Request, res: Response) => {
     const varIds = vars.map(v => v.id);
 
     const opts = varIds.length
-        ? await db.select().from(variationOptions).where(inArray(variationOptions.variationId, varIds))
+        ? await attachOptionAddons(db, await db.select().from(variationOptions).where(inArray(variationOptions.variationId, varIds)))
         : [];
 
     const variations = vars.map(v => ({
@@ -465,6 +472,9 @@ export const updateFood = async (req: Request, res: Response) => {
     if (!existingFood[0]) {
         throw new NotFound("Food not found or you don't have permission to edit it");
     }
+
+    // Addons linked to variation options: validated before any write
+    const optionAddons = await validateVariationOptionAddons(db, existingFood[0].restaurantid, data.variations);
 
     const allowedFields = [
         "name",
@@ -659,6 +669,10 @@ export const updateFood = async (req: Request, res: Response) => {
                         });
                     }
                     incomingOptIds.add(optionId);
+
+                    // Linked addons (not sent = keep the stored links)
+                    const links = optionAddons.get(`${variationIndex}:${optionIndex}`);
+                    if (links) await db.transaction((tx) => saveOptionAddons(tx, optionId, links));
                 }
             }
         }
@@ -762,7 +776,7 @@ export const getFoodsByRestaurantId = async (req: Request, res: Response) => {
     const varIds = vars.map(v => v.id);
 
     const opts = varIds.length
-        ? await db.select().from(variationOptions).where(inArray(variationOptions.variationId, varIds))
+        ? await attachOptionAddons(db, await db.select().from(variationOptions).where(inArray(variationOptions.variationId, varIds)))
         : [];
 
     const result = formatted.map(f => {

@@ -588,6 +588,12 @@ export const getOrderDetails = async (req: Request, res: Response) => {
                     })
                     .from(addons)
                     .where(inArray(addons.id, extractedIds));
+
+                // Show the price charged on the order (it can differ from the addon's main price)
+                const chargedPrices = new Map<string, any>(
+                    (selectedAddonIds as any[]).map((a: any): [string, any] => [String(a?.addonId || a?.id || a), a?.price])
+                );
+                foodAddons = foodAddons.map((a) => ({ ...a, price: chargedPrices.get(a.id) ?? a.price }));
             }
         }
 
