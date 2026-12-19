@@ -628,12 +628,13 @@ export const deleteDomain = async (req: Request, res: Response) => {
   // Evict from cache immediately
   domainResolutionCache.delete(record.domain);
 
-  // Remove from Plesk if provisioning enabled (non-blocking)
+  // Remove from Plesk if provisioning enabled (await to avoid race conditions if re-added immediately)
   if (pleskEnabled()) {
-    deletePleskDomain(record.domain, record.pleskSiteCreated ?? 0).catch(
-      (err) =>
-        console.error("[Plesk] deletePleskDomain error:", err?.message)
-    );
+    try {
+      await deletePleskDomain(record.domain, record.pleskSiteCreated ?? 0);
+    } catch (err: any) {
+      console.error("[Plesk] deletePleskDomain error:", err?.message);
+    }
   }
 
   // If source was 'subdomain', return a note with the DNS record admin should remove

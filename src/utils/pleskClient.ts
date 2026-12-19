@@ -440,14 +440,17 @@ async function provisionSite(
       const errMsg = sslResult.stderr || sslResult.stdout || "Unknown SSL error";
       const isTransient =
         isRateLimitError(errMsg) || /is gone \(HTTP 404\)|acme\/order/i.test(errMsg);
+      const missingInPlesk = /could not find any domain to install/i.test(errMsg);
       // Clean error – never include secrets
       const cleanError = `Let's Encrypt failed: ${errMsg.substring(0, 400)}`;
 
       await persistStep(domainId, {
         sslStatus: "failed",
         lastError: cleanError,
-        // Keep provisionStep at 'dns_check' so next retry re-attempts cert
-        provisionStep: "dns_check",
+        // If Plesk lost/never created the site, reset to null so next retry runs site_created
+        ...(missingInPlesk
+          ? { provisionStep: null, pleskSiteCreated: 0 }
+          : { provisionStep: "dns_check" }),
         provisionStatus: isTransient ? "running" : "failed",
       });
 
