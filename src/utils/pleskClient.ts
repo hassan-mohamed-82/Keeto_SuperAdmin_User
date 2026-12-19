@@ -93,7 +93,7 @@ export async function pointsToServer(domain: string): Promise<boolean> {
   const resolver = new dns.promises.Resolver();
   try {
     resolver.setServers(["8.8.8.8", "1.1.1.1"]);
-  } catch {}
+  } catch { }
 
   try {
     // Try A record first
@@ -274,7 +274,7 @@ async function provisionSite(
         .where(eq(restaurantDomains.id, domainId))
         .limit(1);
       weCreatedIt = (rows[0]?.pleskSiteCreated ?? 0) === 1;
-    } catch {}
+    } catch { }
 
     if (existsInPlesk && !weCreatedIt) {
       return {
@@ -304,12 +304,21 @@ async function provisionSite(
 
       let createResult = await pleskCli("site", createParams);
 
-      // If site --create failed and source is subdomain, try subdomain --create as fallback
+      const isDnsRecordConflict = (r: PleskCliResult) => {
+        const text = `${r.stdout} ${r.stderr}`.toLowerCase();
+        return text.includes("dns record") && text.includes("already exists");
+      };
+      const isSiteAlreadyExists = (r: PleskCliResult) => {
+        if (isDnsRecordConflict(r)) return false;
+        const text = `${r.stdout} ${r.stderr}`.toLowerCase();
+        return text.includes("already exists");
+      };
+
+      // If site --create failed (including DNS record conflict) and source is subdomain, try subdomain --create as fallback
       if (
         createResult.code !== 0 &&
         source === "subdomain" &&
-        !createResult.stdout.toLowerCase().includes("already exists") &&
-        !createResult.stderr.toLowerCase().includes("already exists")
+        !isSiteAlreadyExists(createResult)
       ) {
         const label = domain.toLowerCase().replace(new RegExp(`\\.${rootZone}$`), "");
         const subResult = await pleskCli("subdomain", [
@@ -318,20 +327,12 @@ async function provisionSite(
           "-domain",
           rootZone,
         ]);
-        if (
-          subResult.code === 0 ||
-          subResult.stdout.toLowerCase().includes("already exists") ||
-          subResult.stderr.toLowerCase().includes("already exists")
-        ) {
+        if (subResult.code === 0 || isSiteAlreadyExists(subResult)) {
           createResult = subResult;
         }
       }
 
-      if (
-        createResult.code !== 0 &&
-        !createResult.stdout.toLowerCase().includes("already exists") &&
-        !createResult.stderr.toLowerCase().includes("already exists")
-      ) {
+      if (createResult.code !== 0 && !isSiteAlreadyExists(createResult)) {
         return {
           success: false,
           error: `Plesk site creation failed: ${createResult.stderr || createResult.stdout}`,
@@ -358,9 +359,9 @@ async function provisionSite(
 
     // Ensure Plesk DNS zone is enabled & has A records for managed domains
     if (manageDns && source === "managed" && serverIp) {
-      await pleskCli("dns", ["--on", domain]).catch(() => {});
-      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => {});
-      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => {});
+      await pleskCli("dns", ["--on", domain]).catch(() => { });
+      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => { });
+      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => { });
     }
 
     currentStep = "site_created";
@@ -370,9 +371,9 @@ async function provisionSite(
   if (currentStep === "site_created") {
     // Also ensure Plesk DNS is enabled on retry in case DNS was off before
     if (manageDns && source === "managed" && serverIp) {
-      await pleskCli("dns", ["--on", domain]).catch(() => {});
-      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => {});
-      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => {});
+      await pleskCli("dns", ["--on", domain]).catch(() => { });
+      await pleskCli("dns", ["--add", domain, "-a", "", "-ip", serverIp]).catch(() => { });
+      await pleskCli("dns", ["--add", domain, "-a", "www", "-ip", serverIp]).catch(() => { });
     }
 
     const points = await pointsToServer(domain);
@@ -528,7 +529,7 @@ location ~ ^/(?!\\.well-known/) {
         try {
           const parsed = JSON.parse(createRes.stdout);
           taskId = parsed.id;
-        } catch {}
+        } catch { }
 
         if (taskId) {
           try {
@@ -554,7 +555,7 @@ location ~ ^/(?!\\.well-known/) {
             }
           } finally {
             // Always clean up the temporary scheduled task
-            await pleskCli("scheduler", ["--delete", String(taskId)]).catch(() => {});
+            await pleskCli("scheduler", ["--delete", String(taskId)]).catch(() => { });
           }
         }
       }
