@@ -24,7 +24,20 @@ import { isAllowedOrigin } from "./utils/cors";
 dotenv.config();
 
 const app = express();
-app.set("trust proxy", true);
+// Trust only the reverse proxy in front of us (default: 1 hop, e.g. nginx).
+// `true` would trust any client-sent X-Forwarded-For, letting anyone spoof req.ip
+// and bypass the IP rate limits. Override with TRUST_PROXY (e.g. 2 behind Cloudflare + nginx).
+const trustProxyEnv = process.env.TRUST_PROXY;
+app.set(
+  "trust proxy",
+  trustProxyEnv === undefined || trustProxyEnv === ""
+    ? 1
+    : /^\d+$/.test(trustProxyEnv)
+      ? Number(trustProxyEnv)
+      : trustProxyEnv === "false"
+        ? false
+        : trustProxyEnv
+);
 connectDB();
 // initAbandonedCartCron();
 // initOrderNotificationCron();

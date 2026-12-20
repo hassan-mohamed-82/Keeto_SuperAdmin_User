@@ -9,6 +9,9 @@ import { BadRequest } from "../../Errors/BadRequest";
 import { NotFound } from "../../Errors/NotFound";
 import { generateUserToken, generateGuestToken } from "../../utils/jwt";
 import { sendEmail } from "../../utils/sendEmails";
+import { getEmailRetryAfter, recordEmailSend } from "../../utils/emailThrottle";
+import { AppError } from "../../Errors/appError";
+import { StatusCodes } from "http-status-codes";
 import { getVerifyEmailPage } from "../../utils/verifyEmailPages";
 import { countries, cities, zones } from "../../models/schema";
 const generateOTP = (length: number = 6): string => {
@@ -33,7 +36,19 @@ export const signup = async (req: Request, res: Response) => {
 
     const [existingUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    if (existingUser?.isVerified) {
+        throw new BadRequest("Email is already registered");
+    }
+
+    // 🛡️ Per-address throttle: stops flooding one inbox / burning the SMTP quota
+    const retryAfter = getEmailRetryAfter(email);
+    if (retryAfter > 0) {
+        res.setHeader("Retry-After", String(retryAfter));
+        throw new AppError(
+            `A verification email was sent recently. Please try again in ${retryAfter} seconds.`,
+            StatusCodes.TOO_MANY_REQUESTS
+        );
+    }
 
     // 🔥 always use same userId logic
     const userId = existingUser ? existingUser.id : uuidv4();
@@ -43,22 +58,15 @@ export const signup = async (req: Request, res: Response) => {
     const token = uuidv4();
     const verifyLink = `${baseUrl}/api/user/auth/verify-email?token=${token}`;
 
+    // Only hash for new accounts — an existing unverified account keeps its data
+    const hashedPassword = existingUser ? null : await bcrypt.hash(password, 10);
+
     await db.transaction(async (tx) => {
 
         if (existingUser) {
-            if (existingUser.isVerified) {
-                throw new BadRequest("Email is already registered");
-            }
-
-            await tx.update(users).set({
-                name,
-                phone: phone.trim(),
-                alternatePhone: resolvedAlternatePhone ? resolvedAlternatePhone.trim() : null,
-                password: hashedPassword,
-                photo,
-                deviceId: deviceId !== undefined ? (deviceId ? String(deviceId).trim() : null) : existingUser.deviceId,
-                isProfileComplete: !(email && email.endsWith("@privaterelay.appleid.com"))
-            }).where(eq(users.id, userId));
+            // 🛡️ Unverified account already exists: do NOT overwrite its name/password/phone
+            // (anyone knowing the email could otherwise hijack it). Just issue a fresh link.
+            // The owner can use "forgot password" if they no longer know the password.
 
             // delete old tokens
             await tx.delete(emailVerifications).where(
@@ -75,7 +83,7 @@ export const signup = async (req: Request, res: Response) => {
                 email,
                 phone: phone.trim(),
                 alternatePhone: resolvedAlternatePhone ? resolvedAlternatePhone.trim() : null,
-                password: hashedPassword,
+                password: hashedPassword!,
                 photo,
                 deviceId: deviceId ? String(deviceId).trim() : null,
                 isVerified: false,
@@ -112,6 +120,7 @@ export const signup = async (req: Request, res: Response) => {
         });
     });
 
+    recordEmailSend(email);
     try {
         await sendEmail({
             to: email,
@@ -177,6 +186,15 @@ export const signup = async (req: Request, res: Response) => {
         });
     } catch (emailErr) {
         console.error("⚠️ Failed to send verification email:", emailErr);
+    }
+
+    if (existingUser) {
+        return SuccessResponse(res, {
+            message: "This email is already registered but not verified. We've sent a new verification link to your email.",
+            data: {
+                isProfileComplete: existingUser.isProfileComplete
+            }
+        }, 200);
     }
 
     const isProfileComplete = !(email && email.endsWith("@privaterelay.appleid.com"));
@@ -310,9 +328,17 @@ export const forgotPassword = async (req: Request, res: Response) => {
     const { email } = req.body;
     if (!email) throw new BadRequest("Email is required");
 
+    const genericMessage = "If this email is registered, a password reset code has been sent.";
+
+    // 🛡️ Per-address throttle. Answer with the same generic message so the response
+    // never reveals whether the email is registered.
+    if (getEmailRetryAfter(email) > 0) {
+        return SuccessResponse(res, { message: genericMessage });
+    }
+
     const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (!user) {
-        return SuccessResponse(res, { message: "If this email is registered, a password reset code has been sent." });
+        return SuccessResponse(res, { message: genericMessage });
     }
 
     const code = generateOTP();
@@ -333,6 +359,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
         });
     });
 
+    recordEmailSend(email);
     try {
         await sendEmail({
             to: email,
@@ -343,7 +370,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
         console.error("⚠️ Failed to send reset email but code was saved:", emailErr);
     }
 
-    return SuccessResponse(res, { message: "If this email is registered, a password reset code has been sent." });
+    return SuccessResponse(res, { message: genericMessage });
 };
 
 // ===================================
