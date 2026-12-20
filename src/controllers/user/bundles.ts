@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { eq, and, lte, gte, inArray } from "drizzle-orm";
+import { activeFoodCondition } from "../../helpers/foodConditions";
 import { db } from "../../models/connection";
 import {
     restaurants,
@@ -241,7 +242,7 @@ export const getAllBundles = async (req: Request, res: Response) => {
                 })
                 .from(offerFoods)
                 .innerJoin(food, eq(offerFoods.foodId, food.id))
-                .where(inArray(offerFoods.offerId, offerIds));
+                .where(and(inArray(offerFoods.offerId, offerIds), activeFoodCondition));
 
             const uniqueFoodIds = [...new Set(offerFoodRows.map((f) => f.foodId))];
             const foodVariationsMap = await getFoodVariationsMap(uniqueFoodIds);
@@ -358,7 +359,7 @@ export const getBundleById = async (req: Request, res: Response) => {
             })
             .from(offerFoods)
             .innerJoin(food, eq(offerFoods.foodId, food.id))
-            .where(eq(offerFoods.offerId, id));
+            .where(and(eq(offerFoods.offerId, id), activeFoodCondition));
 
         const uniqueFoodIds = [...new Set(offerFoodRows.map((f) => f.foodId))];
         const foodVariationsMap = await getFoodVariationsMap(uniqueFoodIds);

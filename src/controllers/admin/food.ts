@@ -15,6 +15,7 @@ import {
     branchMenuItems,
 } from "../../models/schema";
 import { eq, inArray, and } from "drizzle-orm";
+import { activeFoodCondition, activeSubcategoryCondition } from "../../helpers/foodConditions";
 import { SuccessResponse } from "../../utils/response";
 import { NotFound } from "../../Errors/NotFound";
 import { BadRequest } from "../../Errors/BadRequest";
@@ -138,7 +139,7 @@ export const createFood = async (req: Request, res: Response) => {
     const existingSub = await db
         .select()
         .from(subcategories)
-        .where(eq(subcategories.id, subcategoryid))
+        .where(and(eq(subcategories.id, subcategoryid), activeSubcategoryCondition))
         .limit(1);
 
     if (!existingSub[0]) {
@@ -302,7 +303,8 @@ export const getAllFoods = async (req: Request, res: Response) => {
         .from(food)
         .leftJoin(restaurants, eq(food.restaurantid, restaurants.id))
         .leftJoin(categories, eq(food.categoryid, categories.id))
-        .leftJoin(subcategories, eq(food.subcategoryid, subcategories.id));
+        .leftJoin(subcategories, eq(food.subcategoryid, subcategories.id))
+        .where(activeFoodCondition);
 
     if (rawFoods.length === 0) {
         return SuccessResponse(res, { message: "Get all foods success", data: [] });
@@ -408,7 +410,7 @@ export const getFoodById = async (req: Request, res: Response) => {
         .leftJoin(restaurants, eq(food.restaurantid, restaurants.id))
         .leftJoin(categories, eq(food.categoryid, categories.id))
         .leftJoin(subcategories, eq(food.subcategoryid, subcategories.id))
-        .where(eq(food.id, id))
+        .where(and(eq(food.id, id), activeFoodCondition))
         .limit(1);
 
     if (!foodItem[0]) throw new NotFound("Food not found");
@@ -466,7 +468,7 @@ export const updateFood = async (req: Request, res: Response) => {
     const existingFood = await db
         .select()
         .from(food)
-        .where(queryCondition)
+        .where(and(queryCondition, activeFoodCondition))
         .limit(1);
 
     if (!existingFood[0]) {
@@ -748,7 +750,7 @@ export const getFoodsByRestaurantId = async (req: Request, res: Response) => {
         .leftJoin(restaurants, eq(food.restaurantid, restaurants.id))
         .leftJoin(categories, eq(food.categoryid, categories.id))
         .leftJoin(subcategories, eq(food.subcategoryid, subcategories.id))
-        .where(eq(food.restaurantid, restaurantId));
+        .where(and(eq(food.restaurantid, restaurantId), activeFoodCondition));
 
     if (foods.length === 0) {
         return SuccessResponse(res, { message: "No foods found", data: [] });
@@ -810,7 +812,7 @@ export const getFoodSelectData = async (req: Request, res: Response) => {
             categoryId: subcategories.categoryId
         })
         .from(subcategories)
-        .where(eq(subcategories.status, "active"));
+        .where(and(eq(subcategories.status, "active"), activeSubcategoryCondition));
 
     const allAddons = await db
         .select({ id: addons.id, name: addons.name })

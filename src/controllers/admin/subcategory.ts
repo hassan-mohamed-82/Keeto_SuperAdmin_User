@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import { db } from "../../models/connection";
 import { subcategories, categories, restaurants } from "../../models/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
+import { activeCategoryCondition, activeSubcategoryCondition } from "../../helpers/foodConditions";
 import { SuccessResponse } from "../../utils/response";
 import { NotFound } from "../../Errors/NotFound";
 import { BadRequest } from "../../Errors/BadRequest";
@@ -73,7 +74,8 @@ export const getAllSubcategories = async (req: Request, res: Response) => {
         })
         .from(subcategories)
         .leftJoin(categories, eq(subcategories.categoryId, categories.id))
-        .leftJoin(restaurants, eq(subcategories.restaurantId, restaurants.id));
+        .leftJoin(restaurants, eq(subcategories.restaurantId, restaurants.id))
+        .where(activeSubcategoryCondition);
 
     return SuccessResponse(res, { message: "Get all subcategories success", data: allSubcategories });
 };
@@ -112,7 +114,7 @@ export const getSubcategoryById = async (req: Request, res: Response) => {
         .from(subcategories)
         .leftJoin(categories, eq(subcategories.categoryId, categories.id))
         .leftJoin(restaurants, eq(subcategories.restaurantId, restaurants.id))
-        .where(eq(subcategories.id, id))
+        .where(and(eq(subcategories.id, id), activeSubcategoryCondition))
         .limit(1);
 
     if (!subcategory[0]) {
@@ -129,7 +131,7 @@ export const updateSubcategory = async (req: Request, res: Response) => {
     const existingSubcategory = await db
         .select()
         .from(subcategories)
-        .where(eq(subcategories.id, id))
+        .where(and(eq(subcategories.id, id), activeSubcategoryCondition))
         .limit(1);
 
     if (!existingSubcategory[0]) {
@@ -188,7 +190,7 @@ export const deleteSubcategory = async (req: Request, res: Response) => {
     const existingSubcategory = await db
         .select()
         .from(subcategories)
-        .where(eq(subcategories.id, id))
+        .where(and(eq(subcategories.id, id), activeSubcategoryCondition))
         .limit(1);
 
     if (!existingSubcategory[0]) {
@@ -207,7 +209,7 @@ export const getallcategory=async(req:Request,res:Response)=>{
             name: categories.name,
         })
         .from(categories)
-        .where(eq(categories.status, "active"));
+        .where(and(eq(categories.status, "active"), activeCategoryCondition));
     const allrestaurnat=await db
         .select({
             id: restaurants.id,

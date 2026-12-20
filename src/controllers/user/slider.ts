@@ -5,6 +5,7 @@ import { subcategories } from "../../models/schema/admin/subcategory";
 import { food } from "../../models/schema/admin/food";
 import { discounts, discountGroups } from "../../models/schema/admin/discount";
 import { eq , and } from "drizzle-orm";
+import { activeFoodCondition } from "../../helpers/foodConditions";
 import { NotFound } from "../../Errors";
 import { SuccessResponse } from "../../utils/response";
 
@@ -46,7 +47,7 @@ async function resolveLinkData(
                 status: food.status,
             })
             .from(food)
-            .where(eq(food.id, foodId))
+            .where(and(eq(food.id, foodId), activeFoodCondition))
             .limit(1);
         return item ?? null;
     }

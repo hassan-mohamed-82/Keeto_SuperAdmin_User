@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { db } from "../../models/connection";
 import { discounts, discountGroups, discountRestaurants, food } from "../../models/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
+import { activeFoodCondition } from "../../helpers/foodConditions";
 import { SuccessResponse } from "../../utils/response";
 import { BadRequest } from "../../Errors/BadRequest";
 import { NotFound } from "../../Errors/NotFound";
@@ -87,7 +88,7 @@ export const createDiscount = async (req: Request, res: Response) => {
 
     const existingFoods = await db.select({ id: food.id })
         .from(food)
-        .where(and(eq(food.restaurantid, restaurantId), inArray(food.id, [...assignedFoodIds])));
+        .where(and(eq(food.restaurantid, restaurantId), inArray(food.id, [...assignedFoodIds]), activeFoodCondition));
     if (existingFoods.length !== assignedFoodIds.size) {
         throw new BadRequest("One or more foodIds do not belong to this restaurant");
     }
@@ -182,7 +183,7 @@ export const getAllDiscounts = async (req: Request, res: Response) => {
                 name: food.name,
                 nameAr: food.nameAr,
                 nameFr: food.nameFr,
-            }).from(food).where(eq(food.discountId, group.id));
+            }).from(food).where(and(eq(food.discountId, group.id), activeFoodCondition));
 
             return {
                 id: group.id,
@@ -248,7 +249,7 @@ export const getDiscountById = async (req: Request, res: Response) => {
             name: food.name,
             nameAr: food.nameAr,
             nameFr: food.nameFr,
-        }).from(food).where(eq(food.discountId, group.id));
+        }).from(food).where(and(eq(food.discountId, group.id), activeFoodCondition));
 
         return {
             id: group.id,
