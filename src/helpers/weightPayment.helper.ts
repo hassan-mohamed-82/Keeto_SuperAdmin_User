@@ -44,8 +44,9 @@ const affectedRows = (result: any): number =>
 
 /**
  * True when the order belongs to a weight request: a request still points at it
- * (weight_requests.order_id), or it has weighted order items (order_items.weight_unit set),
+ * (weight_requests.order_id), or it has items weighed by the restaurant (order_items.final_weight set),
  * which also catches an OLD order whose request has since moved on to a newer order.
+ * Weighted items ordered without weighing have no final_weight: their orders are paid like any normal order.
  */
 export const isWeightedOrder = async (orderId: string, executor: any = db): Promise<boolean> => {
     const [req] = await executor
@@ -57,7 +58,7 @@ export const isWeightedOrder = async (orderId: string, executor: any = db): Prom
     const [item] = await executor
         .select({ id: orderItems.id })
         .from(orderItems)
-        .where(and(eq(orderItems.orderId, orderId), isNotNull(orderItems.weightUnit)))
+        .where(and(eq(orderItems.orderId, orderId), isNotNull(orderItems.finalWeight)))
         .limit(1);
     return Boolean(item);
 };

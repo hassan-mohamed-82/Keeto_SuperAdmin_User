@@ -146,6 +146,20 @@ describe("Fix 1: checkout gate", () => {
         expect(r.checkoutRows.map((x) => x.id)).toEqual(["w1", "n1"]);
     });
 
+    it("auto-accepted weighted rows are ordered directly, alone or next to an approved request", () => {
+        const auto = weighted({ id: "a1", weightRequestId: null, autoAccepted: true });
+        const alone = evaluateWeightedCheckout([auto, normal()], null);
+        expect(alone.hasWeightedItems).toBe(false);
+        expect(alone.checkoutRows.map((x) => x.id)).toEqual(["a1", "n1"]);
+
+        const mixed = evaluateWeightedCheckout([weighted(), auto], approval);
+        expect(mixed.hasWeightedItems).toBe(true);
+        expect(mixed.checkoutRows.map((x) => x.id)).toEqual(["w1", "a1"]);
+
+        // the other weighted item still needs its weighing
+        expect(() => evaluateWeightedCheckout([auto, weighted({ weightRequestId: null })], null)).toThrow(BadRequest);
+    });
+
     it("canCheckout uses the same gate as checkout", () => {
         expect(canCheckoutWeightedCart([weighted(), normal()], approval)).toBe(true);
         expect(canCheckoutWeightedCart([weighted({ weightRequestId: null })], approval)).toBe(false);

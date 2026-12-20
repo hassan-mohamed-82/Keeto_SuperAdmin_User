@@ -22,6 +22,7 @@ import {
     snapshotPricing,
     WeightCartChangedError,
 } from "../../helpers/weightCart.helper";
+import { findAutoAcceptedRows } from "../../helpers/weightRequestClosureCart.helper";
 import { resolveCheckingOutRequest } from "../../helpers/weightPayment.helper";
 import { calculateCalculatedPrice, type ServiceModule } from "../../helpers/pricing.helper";
 import { formatProductsWithDiscounts } from "../discount.service";
@@ -58,10 +59,16 @@ export const getAndValidateUserCart = async (userId: string) => {
  * Evaluates weight gating rules for the user's cart.
  */
 export const evaluateCartWeightGating = async (
-    userCart: any[],
+    cartRows: any[],
     userId: string,
-    restaurantId: string
+    restaurantId: string,
+    branchId: string | null,
+    serviceModule: ServiceModule
 ) => {
+    // Weighted rows whose weight requests are closed at the branch skip weighing
+    const autoAcceptedIds = new Set((await findAutoAcceptedRows(cartRows, branchId, serviceModule)).map((c) => c.id));
+    const userCart = cartRows.map((c) => ({ ...c, autoAccepted: autoAcceptedIds.has(c.id) }));
+
     const userCartFoodIds = userCart.filter((c) => c.foodId).map((c) => c.foodId!);
     const dbCartFoods =
         userCartFoodIds.length > 0
@@ -92,7 +99,7 @@ export const evaluateCartWeightGating = async (
     const checkoutCart = weightGate.checkoutRows;
 
     const assertWeightCartUnchanged = async (tx: any, lockedRequestId: string) => {
-        const lockedCart: typeof userCart = await tx
+        const lockedCart: any[] = await tx
             .select()
             .from(cartItems)
             .where(and(eq(cartItems.userId, userId), eq(cartItems.restaurantId, restaurantId)))
@@ -102,7 +109,7 @@ export const evaluateCartWeightGating = async (
             (c) =>
                 !c.isUnavailable &&
                 !c.offerId &&
-                (isWeightBoundRow(c, cartFoodSoldBy(c)) || c.weightRequestId) &&
+                (isWeightBoundRow({ ...c, autoAccepted: autoAcceptedIds.has(c.id) }, cartFoodSoldBy(c)) || c.weightRequestId) &&
                 (c.weightRequestId !== lockedRequestId || !pricedIds.has(c.id))
         );
         if (stray.length > 0) {
@@ -834,8 +841,9 @@ export const calculateCartPricingAndItems = async (params: {
             note: cartItem.note || null,
             isBundle: false,
             orderedWeight: isWeightedFood && cartItem.weight ? String(cartItem.weight) : null,
+            // final weight = confirmed by the restaurant; items ordered without weighing only have orderedWeight
             finalWeight:
-                isWeightedFood && (cartItem.finalWeight ?? cartItem.weight)
+                isWeightedFood && !cartItem.autoAccepted && (cartItem.finalWeight ?? cartItem.weight)
                     ? String(cartItem.finalWeight ?? cartItem.weight)
                     : null,
             weightUnit: isWeightedFood ? cartItem.weightUnit || foodItem?.weight_unit || null : null,

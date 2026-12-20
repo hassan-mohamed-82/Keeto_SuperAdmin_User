@@ -16,7 +16,7 @@ import { restaurantBusinessPlans } from "../../models/schema";
 import { ORDER_SOURCES, toPlatformType } from "../../types/orderSources";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import { getFoodWeightClosures } from "../../helpers/weightRequestClosure.helper";
-import { isClosedForBranch, mergeUnavailableBranches } from "../../helpers/weightRequestClosure.rules";
+import { closedBranchesFor, describeUnavailableBranches, isClosedForBranch } from "../../helpers/weightRequestClosure.rules";
 
 // ==========================================
 // 🔥 Helper: تجهيز favorites لو اليوزر عامل login
@@ -328,7 +328,8 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
                 unavailableBranches: item.unavailableBranches,
                 sold_by: item.sold_by,
                 weight_unit: item.weight_unit,
-                isWeightRequestClosed: item.isWeightRequestClosed,
+                autoAcceptWeight: item.autoAcceptWeight,
+                autoAcceptBranches: item.autoAcceptBranches,
                 subcategory: item.subcategory,
                 variations: item.variations,
                 addons: item.addons,
@@ -748,11 +749,10 @@ export const getUserFavorites = async (req: Request, res: Response) => {
                 discountNote,
                 discountType: foodObj.discountType,
                 discountValue: foodObj.discountValue,
-                isWeightRequestClosed: isClosedForBranch(weightClosures.get(foodObj.id), nearestBranchOf(restId)?.id, isAggregatorFavorites ? "delivery" : null),
-                unavailableBranches: mergeUnavailableBranches(
-                    foodObj.isOutOfStock ? null : favoriteUnavailableBranches.get(foodObj.id) ?? [],
-                    weightClosures.get(foodObj.id),
-                    isAggregatorFavorites ? "delivery" : null
+                autoAcceptWeight: isClosedForBranch(weightClosures.get(foodObj.id), nearestBranchOf(restId)?.id, isAggregatorFavorites ? "delivery" : null),
+                autoAcceptBranches: closedBranchesFor(weightClosures.get(foodObj.id), isAggregatorFavorites ? "delivery" : null),
+                unavailableBranches: describeUnavailableBranches(
+                    foodObj.isOutOfStock ? null : favoriteUnavailableBranches.get(foodObj.id) ?? []
                 ),
                 ...(isAggregatorFavorites ? { nearestBranch: nearestBranchOf(restId) } : {}),
             };
@@ -948,8 +948,9 @@ export const searchRestaurantWithMenu = async (req: Request, res: Response) => {
                     discountPrice: finalDiscountPrice,
                     discountNote,
                     variations: Array.from(foodItem.variations.values()),
-                    unavailableBranches: mergeUnavailableBranches(unavailableBranches, searchWeightClosures.get(foodItem.id)),
-                    isWeightRequestClosed: isClosedForBranch(searchWeightClosures.get(foodItem.id)),
+                    unavailableBranches: describeUnavailableBranches(unavailableBranches),
+                    autoAcceptWeight: isClosedForBranch(searchWeightClosures.get(foodItem.id)),
+                    autoAcceptBranches: closedBranchesFor(searchWeightClosures.get(foodItem.id)),
                 };
             })
         };

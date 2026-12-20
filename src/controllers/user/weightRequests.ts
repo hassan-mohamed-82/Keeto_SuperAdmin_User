@@ -9,13 +9,14 @@ import { v4 as uuidv4 } from "uuid";
 import { sendPushNotification } from "../../utils/notifications";
 import { priceWeightRequestRows } from "../../services/weightRequestPricing.service";
 import { activeFoodCondition } from "../../helpers/foodConditions";
-import { assertCartWeightRequestsOpen } from "../../helpers/weightRequestClosureCart.helper";
+import { findAutoAcceptedRows } from "../../helpers/weightRequestClosureCart.helper";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 import {
     ACTIVE_WEIGHT_REQUEST_STATUSES,
     FROZEN_CART_STATUSES,
     isWeighedRow,
+    WeighingNotRequiredError,
     snapshotPricing,
     weightedLineTotal,
 } from "../../helpers/weightCart.helper";
@@ -98,22 +99,26 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
         const weightedFoodMap = new Map(dbFoods.map((f) => [f.id, f]));
         // Only WEIGHTED customer rows are sent for weighing; normal (unit) rows stay
         // untagged and editable, and are priced at checkout like any normal order.
-        const weightedCustomerRows = userCart.filter(
+        const weightedRows = userCart.filter(
             (c) => !c.offerId && c.addedBy === "customer" && isWeighedRow(c, weightedFoodMap.get(c.foodId)?.sold_by)
         );
 
-        if (weightedCustomerRows.length === 0) {
+        if (weightedRows.length === 0) {
             throw new BadRequest("Cart does not contain any weight-based items to weigh.");
         }
+
+        // Items whose weight requests are closed at the branch are accepted automatically: never sent for weighing
+        const autoAcceptedIds = new Set(
+            (await findAutoAcceptedRows(weightedRows, userCart[0].branchId, serviceModule, tx)).map((c) => c.id)
+        );
+        const weightedCustomerRows = weightedRows.filter((c) => !autoAcceptedIds.has(c.id));
+        if (weightedCustomerRows.length === 0) throw new WeighingNotRequiredError();
 
         // Check if any cart item is already tied to an active request
         const alreadyLocked = userCart.some((c) => c.weightRequestId);
         if (alreadyLocked) {
             throw new BadRequest("Some items in your cart are already submitted for weighing.");
         }
-
-        // The branch may have closed weight requests after the item was added to the cart
-        await assertCartWeightRequestsOpen(weightedCustomerRows, userCart[0].branchId, serviceModule, tx);
 
         // Restaurant-added rows without a request are leftovers of a dead request: drop them
         // so they can never ride along into the new request or an order.

@@ -1,7 +1,7 @@
-// Reads the "close weight requests" switch (branch_weight_request_closures).
+// Reads the "close weight requests" switch (branch_auto_accept_weights).
 import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "../models/connection";
-import { branches, branchWeightRequestClosures, food, subcategories } from "../models/schema";
+import { branches, branchAutoAcceptWeights, food, subcategories } from "../models/schema";
 import { buildClosures, type WeightRequestClosure } from "./weightRequestClosure.rules";
 
 const unique = (ids: Array<string | null | undefined>) => [...new Set(ids.filter(Boolean))] as string[];
@@ -13,20 +13,20 @@ const loadClosures = async (
     const foodIds = unique(targets.map((t) => t.foodId));
     const subcategoryIds = unique(targets.map((t) => t.subcategoryId));
     const matches = [
-        ...(foodIds.length ? [inArray(branchWeightRequestClosures.foodId, foodIds)] : []),
-        ...(subcategoryIds.length ? [inArray(branchWeightRequestClosures.subcategoryId, subcategoryIds)] : []),
+        ...(foodIds.length ? [inArray(branchAutoAcceptWeights.foodId, foodIds)] : []),
+        ...(subcategoryIds.length ? [inArray(branchAutoAcceptWeights.subcategoryId, subcategoryIds)] : []),
     ];
     if (matches.length === 0) return new Map();
 
     const rows = await executor
         .select({
-            foodId: branchWeightRequestClosures.foodId,
-            subcategoryId: branchWeightRequestClosures.subcategoryId,
-            serviceModule: branchWeightRequestClosures.serviceModule,
+            foodId: branchAutoAcceptWeights.foodId,
+            subcategoryId: branchAutoAcceptWeights.subcategoryId,
+            serviceModule: branchAutoAcceptWeights.serviceModule,
             branch: { id: branches.id, name: branches.name, nameAr: branches.nameAr, nameFr: branches.nameFr },
         })
-        .from(branchWeightRequestClosures)
-        .innerJoin(branches, eq(branchWeightRequestClosures.branchId, branches.id))
+        .from(branchAutoAcceptWeights)
+        .innerJoin(branches, eq(branchAutoAcceptWeights.branchId, branches.id))
         .where(or(...matches));
     if (rows.length === 0) return new Map();
 

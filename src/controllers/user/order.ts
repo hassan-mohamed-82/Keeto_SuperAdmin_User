@@ -64,7 +64,6 @@ import {
     notifyRestaurantAfterOrder,
     formatCheckoutResponsePayload,
 } from "../../services/order";
-import { assertCartWeightRequestsOpen } from "../../helpers/weightRequestClosureCart.helper";
 
 // 🗓️ Helper to format date 
 const formatDate = (date: Date | null | undefined): string | null => {
@@ -310,9 +309,6 @@ export const checkout = async (req: Request | any, res: Response) => {
         });
     }
 
-    // 9b. Weight requests closed at the branch (requests the branch already received can still be completed)
-    await assertCartWeightRequestsOpen(userCart, pricingBranchId, serviceModule);
-
     // 10. Weight-based Cart Gating
     const {
         activeWeightRequest,
@@ -320,7 +316,7 @@ export const checkout = async (req: Request | any, res: Response) => {
         checkoutCart,
         cartFoodSoldBy,
         assertWeightCartUnchanged,
-    } = await evaluateCartWeightGating(userCart, userId, restaurantId);
+    } = await evaluateCartWeightGating(userCart, userId, restaurantId, pricingBranchId, serviceModule);
 
     // 11. Fetch Cart Lookup Maps
     const {
@@ -698,7 +694,7 @@ export const getActiveOrders = async (req: Request | any, res: Response) => {
             foodWeightUnit: food.weight_unit,
             allowCustomWeight: food.allow_custom_weight,
             orderedWeight: orderItems.orderedWeight,
-            finalWeight: orderItems.finalWeight,
+            finalWeight: sql<string | null>`COALESCE(${orderItems.finalWeight}, ${orderItems.orderedWeight})`,
             weightUnit: orderItems.weightUnit,
         })
             .from(orderItems)
@@ -824,7 +820,7 @@ export const getOrderHistory = async (req: Request | any, res: Response) => {
             foodWeightUnit: food.weight_unit,
             allowCustomWeight: food.allow_custom_weight,
             orderedWeight: orderItems.orderedWeight,
-            finalWeight: orderItems.finalWeight,
+            finalWeight: sql<string | null>`COALESCE(${orderItems.finalWeight}, ${orderItems.orderedWeight})`,
             weightUnit: orderItems.weightUnit,
         })
             .from(orderItems)
@@ -995,7 +991,7 @@ export const getOrderDetails = async (req: Request | any, res: Response) => {
             foodWeightUnit: food.weight_unit,
             allowCustomWeight: food.allow_custom_weight,
             orderedWeight: orderItems.orderedWeight,
-            finalWeight: orderItems.finalWeight,
+            finalWeight: sql<string | null>`COALESCE(${orderItems.finalWeight}, ${orderItems.orderedWeight})`,
             weightUnit: orderItems.weightUnit,
         })
         .from(orderItems)

@@ -1,4 +1,4 @@
-import { eq, desc, and, inArray, or, gte, lte, ne } from "drizzle-orm";
+import { eq, desc, and, inArray, or, gte, lte, ne, sql } from "drizzle-orm";
 import { addons, foodVariations, addresses, branches, deliveryMen, food, orderItems, orders, paymentMethods, pointsProducts, restaurants, restaurantWallets, restaurantWalletTransactions, restaurantZoneDeliveryFees, selectReasons, userPointsTransactions, userRestaurantPoints, users, userWallets, userWalletTransactions, variationOptions, zones, restaurantSettings, shippingCompanies, discounts, coupons } from "../../models/schema";
 import { SuccessResponse } from "../../utils/response";
 import { Request, Response } from "express";
@@ -455,7 +455,7 @@ export const getOrderDetails = async (req: Request, res: Response) => {
         variationsPrice: orderItems.variationsPrice,
         addonsPrice: orderItems.addonsPrice,
         totalPrice: orderItems.totalPrice,
-        finalWeight: orderItems.finalWeight,
+        finalWeight: sql<string | null>`COALESCE(${orderItems.finalWeight}, ${orderItems.orderedWeight})`,
         orderedWeight: orderItems.orderedWeight,
         weightUnit: orderItems.weightUnit,
         note: orderItems.note,
@@ -1227,7 +1227,7 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
         basePrice: orderItems.basePrice,
         variationsPrice: orderItems.variationsPrice,
         totalPrice: orderItems.totalPrice,
-        finalWeight: orderItems.finalWeight,
+        finalWeight: sql<string | null>`COALESCE(${orderItems.finalWeight}, ${orderItems.orderedWeight})`,
         variations: orderItems.variations,
         foodName: food.name,
         foodNameAr: food.nameAr,

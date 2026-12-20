@@ -15,7 +15,7 @@ import { formatProductsWithDiscounts } from "./discount.service";
 import { getUnavailableBranchesForFoods, isFoodUnavailableForBranch, type BranchInfo } from "../helpers/food.helper";
 import { effectiveLinkPrice, loadOptionAddonLinks } from "../helpers/optionAddons.helper";
 import { getFoodWeightClosures, getSubcategoryWeightClosures } from "../helpers/weightRequestClosure.helper";
-import { isClosedForBranch, mergeUnavailableBranches } from "../helpers/weightRequestClosure.rules";
+import { closedBranchesFor, describeUnavailableBranches, isClosedForBranch } from "../helpers/weightRequestClosure.rules";
 import { pickBestOverride, parsePrice, cascadeOverrideCondition, type ServiceModule } from "../helpers/pricing.overrides";
 
 
@@ -306,7 +306,7 @@ export const formatFoodsList = async (
         };
     });
 
-    // 5. Weight-request switch: closed foods stay in the menu, flagged for the app
+    // 5. Weight-request switch: closed foods are ordered directly, without weighing
     const [foodWeightClosures, subcategoryWeightClosures] = await Promise.all([
         getFoodWeightClosures(foodIds),
         getSubcategoryWeightClosures(rawMenu.map((f) => f.subcategoryId)),
@@ -391,10 +391,10 @@ export const formatFoodsList = async (
             sold_by: (row as any).sold_by ?? "unit",
             weight_unit: (row as any).weight_unit ?? null,
             allow_custom_weight: (row as any).allow_custom_weight ?? false,
-            // includes branches whose weight requests are closed (reason: "weight_request_closed")
-            unavailableBranches: mergeUnavailableBranches(unavailableBranches, foodWeightClosures.get(foodId), serviceModule),
-            // true = no weight requests at the requested branch / module (not sent: closed in every branch / for every module)
-            isWeightRequestClosed: isClosedForBranch(foodWeightClosures.get(foodId), targetBranchId, serviceModule),
+            unavailableBranches: describeUnavailableBranches(unavailableBranches),
+            // true = ordered directly without weighing at the requested branch / module (not sent: in every branch / module)
+            autoAcceptWeight: isClosedForBranch(foodWeightClosures.get(foodId), targetBranchId, serviceModule),
+            autoAcceptBranches: closedBranchesFor(foodWeightClosures.get(foodId), serviceModule),
             category: row.categoryId ? {
                 id: row.categoryId,
                 name: row.categoryName,
@@ -410,12 +410,9 @@ export const formatFoodsList = async (
                 image: row.subcategoryImage || row.subcategoryimage || row.subcategory_image || null,
                 order_level: row.order_level,
                 hiddenprice: row.subcategoryHiddenprice ?? false,
-                isWeightRequestClosed: isClosedForBranch(subcategoryWeightClosures.get(row.subcategoryId), targetBranchId, serviceModule),
-                unavailableBranches: mergeUnavailableBranches(
-                    subcategoryUnavailableBranchesMap.get(row.subcategoryId) ?? [],
-                    subcategoryWeightClosures.get(row.subcategoryId),
-                    serviceModule
-                ),
+                autoAcceptWeight: isClosedForBranch(subcategoryWeightClosures.get(row.subcategoryId), targetBranchId, serviceModule),
+                autoAcceptBranches: closedBranchesFor(subcategoryWeightClosures.get(row.subcategoryId), serviceModule),
+                unavailableBranches: describeUnavailableBranches(subcategoryUnavailableBranchesMap.get(row.subcategoryId) ?? []),
             } : null,
         };
     }).filter(Boolean) as any[];

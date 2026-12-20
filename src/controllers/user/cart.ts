@@ -62,12 +62,7 @@ import {
 } from "../../helpers/pricing.helper";
 import { getAddonIds, loadFoodOptionAddons, resolveOptionAddons } from "../../helpers/optionAddons.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
-import {
-    assertWeightRequestOpen,
-    findClosedWeightRows,
-    WEIGHT_REQUEST_CLOSED,
-    WEIGHT_REQUEST_CLOSED_MESSAGE,
-} from "../../helpers/weightRequestClosureCart.helper";
+import { findAutoAcceptedRows, isAutoAccepted } from "../../helpers/weightRequestClosureCart.helper";
 import {
     resolveBranchContext,
     readLocationParams,
@@ -350,14 +345,6 @@ export const addToCart = async (req: Request | any, res: Response) => {
     // 🛡️ Block check
     await validateUserNotBlocked(userId, itemFood.restaurantid);
 
-    // 🛡️ Weight-request cart rules: weighted foods cannot be added while a request is active;
-    // normal items can (except while the cart is frozen for payment).
-    assertCartWriteAllowed({
-        kind: "add",
-        activeRequest: await findActiveWeightRequest(userId, itemFood.restaurantid),
-        targetIsWeightBound: isWeightedFood,
-    });
-
     if (itemFood.isOutOfStock || itemFood.status === "inactive") {
         throw new BadRequest("This item is currently out of stock.");
     }
@@ -402,7 +389,14 @@ export const addToCart = async (req: Request | any, res: Response) => {
 
     // ─── Validate food availability at branch (ingredient/menu locks) ─
     await validateFoodAvailabilityForCart(foodId, resolvedBranchId || undefined, undefined, itemFood.restaurantid);
-    await assertWeightRequestOpen(foodId, resolvedBranchId, foodBranch.serviceModule);
+
+    // 🛡️ Weight-request cart rules: weighted foods cannot be added while a request is active; normal items and
+    // weighted foods accepted automatically (weight requests closed) can, except while the cart is frozen for payment.
+    assertCartWriteAllowed({
+        kind: "add",
+        activeRequest: await findActiveWeightRequest(userId, itemFood.restaurantid),
+        targetIsWeightBound: isWeightedFood && !(await isAutoAccepted({ foodId }, resolvedBranchId, foodBranch.serviceModule)),
+    });
 
     // ─── Validate restaurant membership ─────────────────────────────
     const existingCart = await db.select().from(cartItems)
@@ -909,7 +903,7 @@ export const getCart = async (req: Request | any, res: Response) => {
 
     const nowForOffers = new Date();
     const formattedOfferAvailableItems: any[] = [];
-    let unavailableCartItemsData: Array<typeof items[number] & { unavailableReason: string; unavailableReasonCode?: string }> = [];
+    let unavailableCartItemsData: Array<typeof items[number] & { unavailableReason: string }> = [];
 
     for (const item of offerCartItems) {
         const offer = offersMap.get(item.offerId!);
@@ -986,9 +980,9 @@ export const getCart = async (req: Request | any, res: Response) => {
         }
     }
 
-    // Weighted items whose weight requests are closed at the branch (rows the branch already received are kept)
-    const weightClosedCartIds = new Set(
-        (await findClosedWeightRows(
+    // Weighted items whose weight requests are closed at the branch: ordered directly, no weighing
+    const autoAcceptedCartIds = new Set(
+        (await findAutoAcceptedRows(
             normalItems.map((i) => ({ ...i, branchId: i.storedBranchId, serviceModule: i.storedServiceModule })),
             targetBranchId,
             serviceModule
@@ -1015,12 +1009,6 @@ export const getCart = async (req: Request | any, res: Response) => {
                     ? "This item's category is not available at the selected branch"
                     : "Not available at the selected branch";
             unavailableCartItemsData.push({ ...item, unavailableReason: reason });
-        } else if (weightClosedCartIds.has(item.cartId)) {
-            unavailableCartItemsData.push({
-                ...item,
-                unavailableReason: WEIGHT_REQUEST_CLOSED_MESSAGE,
-                unavailableReasonCode: WEIGHT_REQUEST_CLOSED,
-            });
         } else {
             availableCartItems.push(item);
         }
@@ -1407,7 +1395,8 @@ export const getCart = async (req: Request | any, res: Response) => {
             isUnavailable: Boolean(item.isUnavailable),
             weightRequestId: item.weightRequestId || null,
             locked: Boolean(item.weightRequestId),
-            requiresWeighing: isWeightedRow,
+            requiresWeighing: isWeightedRow && !autoAcceptedCartIds.has(item.cartId),
+            autoAcceptWeight: autoAcceptedCartIds.has(item.cartId),
             addedBy: item.addedBy || "customer",
             addedByAdminId: item.addedByAdminId || null,
             priceChanged,
@@ -1433,7 +1422,6 @@ export const getCart = async (req: Request | any, res: Response) => {
             addons: parsedAddonsParsed,
             isAvailable: false,
             reason: item.unavailableReason,
-            reasonCode: item.unavailableReasonCode ?? null,
         };
     });
 
@@ -1584,8 +1572,11 @@ export const getCart = async (req: Request | any, res: Response) => {
         }
     }
 
-    const requiresWeighing = items.some((i) => isWeighedRow(i, i.sold_by));
-    const hasWeightBoundRows = items.some((i) => isWeightBoundRow(i, i.sold_by));
+    const gateRows = items.map((i) => ({
+        ...i, id: i.cartId, foodSoldBy: i.sold_by, autoAccepted: autoAcceptedCartIds.has(i.cartId),
+    }));
+    const requiresWeighing = gateRows.some((i) => !i.autoAccepted && isWeighedRow(i, i.sold_by));
+    const hasWeightBoundRows = gateRows.some((i) => isWeightBoundRow(i, i.sold_by));
     const isWeightExpired = activeWeightRequest ? new Date(activeWeightRequest.expiresAt) <= new Date() : false;
     const isEstimatedTotal = requiresWeighing && activeWeightRequest?.status !== "awaiting_customer_approval";
     // Normal rule: nothing unavailable among the rows that will actually be ordered.
@@ -1595,7 +1586,7 @@ export const getCart = async (req: Request | any, res: Response) => {
     // restaurant-added row tagged with that request).
     const canCheckout = hasWeightBoundRows
         ? normalRowsOk && canCheckoutWeightedCart(
-            items.map((i) => ({ ...i, id: i.cartId, foodSoldBy: i.sold_by })),
+            gateRows,
             activeWeightRequest
         )
         : (!formattedUnavailableItems.length && !allAvailableCartItems.some((i) => !i.isAvailable));
@@ -1663,7 +1654,8 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
     assertCartWriteAllowed({
         kind: "update",
         activeRequest: await findActiveWeightRequest(userId, cartItem.restaurantId),
-        targetIsWeightBound: !cartItem.offerId && isWeightBoundRow(cartItem, rowFood?.sold_by),
+        targetIsWeightBound: !cartItem.offerId &&
+            isWeightBoundRow({ ...cartItem, autoAccepted: await isAutoAccepted(cartItem, branchId, serviceModule) }, rowFood?.sold_by),
         rowWeightRequestId: cartItem.weightRequestId,
     });
     if (cartItem.addedBy === "restaurant") {
@@ -1759,7 +1751,6 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
     }
 
     await validateFoodAvailabilityForCart(cartItem.foodId, resolvedBranchId || undefined, undefined, itemFood.restaurantid);
-    await assertWeightRequestOpen(cartItem.foodId, resolvedBranchId, serviceModule || cartItem.serviceModule);
 
     // ─── Resolve variations ──────────────────────────────────────────
     let rawInputVariations: any;
@@ -2029,6 +2020,9 @@ export const removeCartItem = async (req: Request | any, res: Response) => {
             weight: cartItems.weight,
             addedBy: cartItems.addedBy,
             offerId: cartItems.offerId,
+            foodId: cartItems.foodId,
+            branchId: cartItems.branchId,
+            serviceModule: cartItems.serviceModule,
             soldBy: food.sold_by,
         })
         .from(cartItems)
@@ -2044,7 +2038,7 @@ export const removeCartItem = async (req: Request | any, res: Response) => {
     assertCartWriteAllowed({
         kind: "remove",
         activeRequest: await findActiveWeightRequest(userId, item.restaurantId),
-        targetIsWeightBound: !item.offerId && isWeightBoundRow(item, item.soldBy),
+        targetIsWeightBound: !item.offerId && isWeightBoundRow({ ...item, autoAccepted: await isAutoAccepted(item) }, item.soldBy),
         rowWeightRequestId: item.weightRequestId,
     });
 
@@ -2146,7 +2140,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
     let hasUnavailableItems = false;
 
     const itemResults: any[] = [];
-    const weightClosedIds = new Set((await findClosedWeightRows(userCartItems, resolvedBranchId, serviceModule)).map((i) => i.id));
+    const autoAcceptedIds = new Set((await findAutoAcceptedRows(userCartItems, resolvedBranchId, serviceModule)).map((i) => i.id));
     const optionAddonsByFood = await loadFoodOptionAddons(db, userCartItems.map((item) => item.foodId));
 
     for (const item of userCartItems) {
@@ -2207,8 +2201,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
         const isWeightedRow = item.weight != null;
         const newCalculatedUnitPrice = isWeightedRow ? priceResult.basePrice : priceResult.totalUnitPrice + addonTotal;
         const basePriceChanged = Math.abs(newCalculatedUnitPrice - storedUnitPrice) > 0.001;
-        const isWeightRequestClosed = weightClosedIds.has(item.id);
-        const itemIsAvailable = priceResult.isAvailable && !optionAddons.error && !isWeightRequestClosed;
+        const itemIsAvailable = priceResult.isAvailable && !optionAddons.error;
 
         if (basePriceChanged) isPriceChanged = true;
         if (!itemIsAvailable) hasUnavailableItems = true;
@@ -2240,7 +2233,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
             foodId,
             quantity,
             isAvailable: itemIsAvailable,
-            isWeightRequestClosed,
+            autoAcceptWeight: autoAcceptedIds.has(item.id),
             priceChanged: basePriceChanged,
             oldUnitPrice: storedUnitPrice,
             newUnitPrice: newCalculatedUnitPrice,

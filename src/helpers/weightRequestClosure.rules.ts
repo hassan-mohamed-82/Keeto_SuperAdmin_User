@@ -1,4 +1,5 @@
-// Pure rules of the "close weight requests" switch (no DB access, so they can be unit-tested).
+// Pure rules of the weight-request switch (no DB access, so they can be unit-tested).
+// Closed = the item is accepted automatically: ordered directly with the chosen weight, no weighing step.
 // The same file exists in both projects: keep them identical.
 
 export const SERVICE_MODULES = ["takeaway", "dine_in", "delivery"] as const;
@@ -28,7 +29,7 @@ export interface ClosedBranch extends ClosureBranch {
 }
 
 export interface WeightRequestClosure {
-    /** Branches where the food / subcategory takes no weight requests. */
+    /** Branches where the food / subcategory is ordered without a weight request. */
     closedBranches: ClosedBranch[];
     /** Active branches of the restaurant: "closed everywhere" means all of these are closed. */
     activeBranchIds: string[];
@@ -93,30 +94,23 @@ export const isClosedForScope = (
         (serviceModules.length ? serviceModules : [null]).every((m) => isClosedForBranch(closure, branchId, m))
     );
 
-export type UnavailableReason = "unavailable" | "weight_request_closed";
-
-/**
- * The `unavailableBranches` list sent to the apps: branches where the food is unavailable plus those where its
- * weight requests are closed, told apart by `reason`. `serviceModules` = the modules it applies to, so a branch
- * can be listed for delivery only. With a requested module, branches closed only for other modules are left out.
- * null (out of stock everywhere) stays null.
- */
-export const mergeUnavailableBranches = (
-    unavailable: ClosureBranch[] | null,
+/** Branches where the target is ordered without weighing, limited to one module when it is given. */
+export const closedBranchesFor = (
     closure: WeightRequestClosure | undefined,
     serviceModule?: string | null
-): Array<ClosedBranch & { reason: UnavailableReason }> | null => {
-    if (unavailable === null) return null;
+): ClosedBranch[] => {
     const requestedModule = parseClosureModule(serviceModule);
-    const merged = new Map<string, ClosedBranch & { reason: UnavailableReason }>();
-    for (const b of closure?.closedBranches ?? []) {
-        if (requestedModule && !b.serviceModules.includes(requestedModule)) continue;
-        merged.set(b.id, { ...b, reason: "weight_request_closed" });
-    }
-    // the stronger reason wins
-    for (const b of unavailable) merged.set(b.id, { ...b, reason: "unavailable", serviceModules: [...SERVICE_MODULES] });
-    return [...merged.values()];
+    return (closure?.closedBranches ?? []).filter((b) => !requestedModule || b.serviceModules.includes(requestedModule));
 };
+
+/**
+ * The `unavailableBranches` list sent to the apps. Only real unavailability: the weight-request switch never
+ * makes a food unavailable. null (out of stock everywhere) stays null.
+ */
+export const describeUnavailableBranches = (
+    unavailable: ClosureBranch[] | null
+): Array<ClosedBranch & { reason: "unavailable" }> | null =>
+    unavailable && unavailable.map((b) => ({ ...b, reason: "unavailable", serviceModules: [...SERVICE_MODULES] }));
 
 export interface ClosureCartRow {
     foodId: string | null;
@@ -124,31 +118,29 @@ export interface ClosureCartRow {
     branchId?: string | null;
     serviceModule?: string | null;
     weightRequestId?: string | null;
-    /** Marked unavailable while weighing: never ordered, so never blocks. */
-    isUnavailable?: boolean | null;
+    addedBy?: string | null;
 }
 
 /**
- * Cart rows that cannot be ordered because weight requests are closed.
- * A row already sent in a request of the SAME branch and module is kept: closing stops new requests,
- * it does not cancel the ones the branch already received.
+ * Weighted cart rows accepted automatically: weight requests are closed for them, so they are ordered directly
+ * with the weight the customer chose. A row already inside a weight request stays in it, and rows added by the
+ * restaurant always belong to one.
  */
-export const pickClosedRows = <R extends ClosureCartRow>(
+export const pickAutoAcceptedRows = <R extends ClosureCartRow>(
     rows: R[],
     closures: Map<string, WeightRequestClosure>,
-    requestBranchById: Map<string, string | null>,
     targetBranchId?: string | null,
     targetModule?: string | null
 ): R[] =>
-    rows.filter((row) => {
-        if (row.offerId || !row.foodId || row.isUnavailable) return false;
-        const branchId = targetBranchId || row.branchId || null;
-        const serviceModule = targetModule || row.serviceModule || null;
-        if (!isClosedForBranch(closures.get(row.foodId), branchId, serviceModule)) return false;
-        const requestBranchId = row.weightRequestId ? requestBranchById.get(row.weightRequestId) : undefined;
-        const alreadyAccepted =
-            Boolean(requestBranchId) &&
-            (!branchId || requestBranchId === branchId) &&
-            (!serviceModule || row.serviceModule === serviceModule);
-        return !alreadyAccepted;
-    });
+    rows.filter(
+        (row) =>
+            !row.offerId &&
+            !!row.foodId &&
+            !row.weightRequestId &&
+            row.addedBy !== "restaurant" &&
+            isClosedForBranch(
+                closures.get(row.foodId),
+                targetBranchId || row.branchId || null,
+                targetModule || row.serviceModule || null
+            )
+    );

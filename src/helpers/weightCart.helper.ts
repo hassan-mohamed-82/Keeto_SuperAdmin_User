@@ -55,6 +55,8 @@ export interface WeightCartRow {
     weightRequestId?: string | null;
     addedBy?: "customer" | "restaurant" | string | null;
     isUnavailable?: boolean | null;
+    /** Weight requests are closed for this row: it is ordered directly, like a normal item. */
+    autoAccepted?: boolean;
 }
 
 export const WEIGHT_REQUEST_ACTIVE = "WEIGHT_REQUEST_ACTIVE";
@@ -74,6 +76,15 @@ export class WeightPaymentInProgressError extends CodedConflictError {
     }
 }
 
+export const WEIGHING_NOT_REQUIRED = "WEIGHING_NOT_REQUIRED";
+
+/** Every weighted item in the cart is accepted automatically: the customer goes straight to checkout. */
+export class WeighingNotRequiredError extends CodedConflictError {
+    constructor() {
+        super(WEIGHING_NOT_REQUIRED, "These items do not need weighing. You can go to checkout directly.");
+    }
+}
+
 export class WeightCartChangedError extends CodedConflictError {
     constructor(requestId: string, cartItemIds: string[]) {
         super(
@@ -90,10 +101,10 @@ export const isWeighedRow = (row: WeightCartRow, foodSoldBy?: string | null): bo
 
 /**
  * A row that may only be ordered through an approved weight request:
- * every weighted row and every restaurant-added row.
+ * every weighted row and every restaurant-added row. Auto-accepted rows are ordered directly.
  */
 export const isWeightBoundRow = (row: WeightCartRow, foodSoldBy?: string | null): boolean =>
-    isWeighedRow(row, foodSoldBy) || row.addedBy === "restaurant";
+    !row.autoAccepted && (isWeighedRow(row, foodSoldBy) || row.addedBy === "restaurant");
 
 /** Active (or frozen) weight request of a user for a restaurant, if any. */
 export const findActiveWeightRequest = async (
