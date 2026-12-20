@@ -1,0 +1,1539 @@
+{
+  "info": {
+    "name": "Keeto - Weight Request Switch",
+    "description": "Close / open weight requests per branch and service module.\nExample responses show the fields that matter; some unrelated fields are left out.\nrestaurantUrl = Keeto_Restaurant_User server, userUrl = Keeto_SuperAdmin_User server (both end with /api).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "restaurantUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "userUrl",
+      "value": "http://localhost:3001/api"
+    },
+    {
+      "key": "restaurantToken",
+      "value": ""
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "restaurantId",
+      "value": ""
+    },
+    {
+      "key": "branchId",
+      "value": ""
+    },
+    {
+      "key": "foodId",
+      "value": ""
+    },
+    {
+      "key": "subcategoryId",
+      "value": ""
+    },
+    {
+      "key": "addressId",
+      "value": ""
+    },
+    {
+      "key": "cartItemId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Restaurant panel",
+      "item": [
+        {
+          "name": "Food switch - one branch",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/branch/{{branchId}}/weight-request",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "food",
+                "{{foodId}}",
+                "branch",
+                "{{branchId}}",
+                "weight-request"
+              ]
+            },
+            "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Closed",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/branch/{{branchId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "food",
+                    "{{foodId}}",
+                    "branch",
+                    "{{branchId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Weight requests closed for this food\",\n    \"data\": {\n      \"foodId\": \"FOOD_ID\",\n      \"branchId\": \"BRANCH_ID\",\n      \"branchIds\": [\n        \"BRANCH_ID\"\n      ],\n      \"serviceModule\": \"delivery\",\n      \"isWeightRequestClosed\": true\n    }\n  }\n}"
+            },
+            {
+              "name": "Not sold by weight",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/branch/{{branchId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "food",
+                    "{{foodId}}",
+                    "branch",
+                    "{{branchId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"This food is not sold by weight, so it has no weight requests\"\n  }\n}"
+            },
+            {
+              "name": "Subcategory is closed (when opening)",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/branch/{{branchId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "food",
+                    "{{foodId}}",
+                    "branch",
+                    "{{branchId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"Weight requests are closed for this food's subcategory. Open the subcategory first.\",\n    \"details\": {\n      \"closedBranches\": [\n        {\n          \"id\": \"BRANCH_ID\",\n          \"name\": \"Nasr City\",\n          \"nameAr\": \"مدينة نصر\",\n          \"nameFr\": null,\n          \"serviceModules\": [\n            \"delivery\"\n          ]\n        }\n      ]\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Food switch - all branches",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/weight-request",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "food",
+                "{{foodId}}",
+                "weight-request"
+              ]
+            },
+            "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle. Branch staff: applies to their own branch only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceModule\": \"all\",\n  \"isWeightRequestClosed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Closed everywhere",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/food/{{foodId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "food",
+                    "{{foodId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle. Branch staff: applies to their own branch only.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"all\",\n  \"isWeightRequestClosed\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Weight requests closed for this food\",\n    \"data\": {\n      \"foodId\": \"FOOD_ID\",\n      \"branchId\": null,\n      \"branchIds\": [\n        \"BRANCH_ID\",\n        \"BRANCH_ID_2\"\n      ],\n      \"serviceModule\": \"all\",\n      \"isWeightRequestClosed\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Subcategory switch - one branch",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/subcategories/{{subcategoryId}}/branch/{{branchId}}/weight-request",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "subcategories",
+                "{{subcategoryId}}",
+                "branch",
+                "{{branchId}}",
+                "weight-request"
+              ]
+            },
+            "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Closed",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/subcategories/{{subcategoryId}}/branch/{{branchId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "subcategories",
+                    "{{subcategoryId}}",
+                    "branch",
+                    "{{branchId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"delivery\",\n  \"isWeightRequestClosed\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Weight requests closed for this subcategory\",\n    \"data\": {\n      \"subcategoryId\": \"SUBCATEGORY_ID\",\n      \"branchId\": \"BRANCH_ID\",\n      \"branchIds\": [\n        \"BRANCH_ID\"\n      ],\n      \"serviceModule\": \"delivery\",\n      \"isWeightRequestClosed\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Subcategory switch - all branches",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/subcategories/{{subcategoryId}}/weight-request",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "subcategories",
+                "{{subcategoryId}}",
+                "weight-request"
+              ]
+            },
+            "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceModule\": \"all\",\n  \"isWeightRequestClosed\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Opened everywhere",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/subcategories/{{subcategoryId}}/weight-request",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "subcategories",
+                    "{{subcategoryId}}",
+                    "weight-request"
+                  ]
+                },
+                "description": "serviceModule: delivery | takeaway | dine_in | all (not sent = all). isWeightRequestClosed: true closes, false opens, not sent = toggle.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serviceModule\": \"all\",\n  \"isWeightRequestClosed\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Weight requests opened for this subcategory\",\n    \"data\": {\n      \"subcategoryId\": \"SUBCATEGORY_ID\",\n      \"branchId\": null,\n      \"branchIds\": [\n        \"BRANCH_ID\",\n        \"BRANCH_ID_2\"\n      ],\n      \"serviceModule\": \"all\",\n      \"isWeightRequestClosed\": false\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Switches screen",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/weight-requests/closures?branchId={{branchId}}&serviceModule=delivery",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "weight-requests",
+                "closures"
+              ],
+              "query": [
+                {
+                  "key": "branchId",
+                  "value": "{{branchId}}"
+                },
+                {
+                  "key": "serviceModule",
+                  "value": "delivery"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/weight-requests/closures?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "weight-requests",
+                    "closures"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": ""
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Weight request closures fetched successfully\",\n    \"data\": {\n      \"branchId\": \"BRANCH_ID\",\n      \"serviceModule\": \"delivery\",\n      \"subcategories\": [\n        {\n          \"id\": \"SUBCATEGORY_ID\",\n          \"name\": \"Grill\",\n          \"nameAr\": \"مشويات\",\n          \"nameFr\": null,\n          \"image\": null,\n          \"isWeightRequestClosed\": false,\n          \"unavailableBranches\": []\n        }\n      ],\n      \"foods\": [\n        {\n          \"id\": \"FOOD_ID\",\n          \"name\": \"Grilled Meat\",\n          \"nameAr\": \"لحم مشوي\",\n          \"nameFr\": null,\n          \"image\": null,\n          \"weight_unit\": \"kg\",\n          \"subcategoryId\": \"SUBCATEGORY_ID\",\n          \"isWeightRequestClosed\": true,\n          \"closedBySubcategory\": false,\n          \"unavailableBranches\": [\n            {\n              \"id\": \"BRANCH_ID\",\n              \"name\": \"Nasr City\",\n              \"nameAr\": \"مدينة نصر\",\n              \"nameFr\": null,\n              \"serviceModules\": [\n                \"delivery\"\n              ],\n              \"reason\": \"weight_request_closed\"\n            }\n          ]\n        }\n      ]\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Dynamic menu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{restaurantUrl}}/restaurant/pricing/dynamic-menu?branchId={{branchId}}&serviceModule=delivery",
+              "host": [
+                "{{restaurantUrl}}"
+              ],
+              "path": [
+                "restaurant",
+                "pricing",
+                "dynamic-menu"
+              ],
+              "query": [
+                {
+                  "key": "branchId",
+                  "value": "{{branchId}}"
+                },
+                {
+                  "key": "serviceModule",
+                  "value": "delivery"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{restaurantToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{restaurantUrl}}/restaurant/pricing/dynamic-menu?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{restaurantUrl}}"
+                  ],
+                  "path": [
+                    "restaurant",
+                    "pricing",
+                    "dynamic-menu"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": ""
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Dynamic menu fetched successfully\",\n    \"data\": {\n      \"restaurantId\": \"RESTAURANT_ID\",\n      \"branchId\": \"BRANCH_ID\",\n      \"branchIds\": [\n        \"BRANCH_ID\"\n      ],\n      \"subcategoryId\": null,\n      \"categoryId\": null,\n      \"serviceModule\": \"delivery\",\n      \"serviceModules\": [\n        \"delivery\"\n      ],\n      \"menu\": [\n        {\n          \"id\": \"FOOD_ID\",\n          \"name\": \"Grilled Meat\",\n          \"subcategoryId\": \"SUBCATEGORY_ID\",\n          \"sold_by\": \"weight\",\n          \"status\": \"active\",\n          \"isOutOfStock\": false,\n          \"isAvailable\": true,\n          \"finalCalculatedPrice\": \"400.00\",\n          \"isWeightRequestClosed\": true,\n          \"unavailableBranches\": [\n            {\n              \"id\": \"BRANCH_ID\",\n              \"name\": \"Nasr City\",\n              \"nameAr\": \"مدينة نصر\",\n              \"nameFr\": null,\n              \"serviceModules\": [\n                \"delivery\"\n              ],\n              \"reason\": \"weight_request_closed\"\n            }\n          ],\n          \"closedBySubcategory\": false\n        }\n      ],\n      \"subcategories\": [\n        {\n          \"id\": \"SUBCATEGORY_ID\",\n          \"name\": \"Grill\",\n          \"computedStatus\": \"active\",\n          \"isOutOfStock\": false,\n          \"isWeightRequestClosed\": false,\n          \"unavailableBranches\": []\n        }\n      ]\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Customer menu",
+      "item": [
+        {
+          "name": "Restaurant menu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/home/restaurants/{{restaurantId}}?branchId={{branchId}}&serviceModule=delivery",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "home",
+                "restaurants",
+                "{{restaurantId}}"
+              ],
+              "query": [
+                {
+                  "key": "branchId",
+                  "value": "{{branchId}}"
+                },
+                {
+                  "key": "serviceModule",
+                  "value": "delivery"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/home/restaurants/{{restaurantId}}?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "home",
+                    "restaurants",
+                    "{{restaurantId}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": ""
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"data\": {\n      \"menu\": [\n        {\n          \"id\": \"CATEGORY_ID\",\n          \"name\": \"Main\",\n          \"foods\": [\n            {\n              \"id\": \"FOOD_ID\",\n              \"name\": \"Grilled Meat\",\n              \"sold_by\": \"weight\",\n              \"weight_unit\": \"kg\",\n              \"isOutOfStock\": false,\n              \"unavailableBranches\": [\n                {\n                  \"id\": \"BRANCH_ID\",\n                  \"name\": \"Nasr City\",\n                  \"nameAr\": \"مدينة نصر\",\n                  \"nameFr\": null,\n                  \"serviceModules\": [\n                    \"delivery\"\n                  ],\n                  \"reason\": \"weight_request_closed\"\n                }\n              ],\n              \"isWeightRequestClosed\": true,\n              \"subcategory\": {\n                \"id\": \"SUBCATEGORY_ID\",\n                \"name\": \"Grill\",\n                \"isWeightRequestClosed\": false,\n                \"unavailableBranches\": []\n              }\n            }\n          ]\n        }\n      ]\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Food details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/foods/{{foodId}}?branchId={{branchId}}&serviceModule=delivery",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "foods",
+                "{{foodId}}"
+              ],
+              "query": [
+                {
+                  "key": "branchId",
+                  "value": "{{branchId}}"
+                },
+                {
+                  "key": "serviceModule",
+                  "value": "delivery"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/foods/{{foodId}}?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "foods",
+                    "{{foodId}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": ""
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Product details retrieved successfully\",\n  \"data\": {\n    \"id\": \"FOOD_ID\",\n    \"name\": \"Grilled Meat\",\n    \"sold_by\": \"weight\",\n    \"weight_unit\": \"kg\",\n    \"isOutOfStock\": false,\n    \"unavailableBranches\": [\n      {\n        \"id\": \"BRANCH_ID\",\n        \"name\": \"Nasr City\",\n        \"nameAr\": \"مدينة نصر\",\n        \"nameFr\": null,\n        \"serviceModules\": [\n          \"delivery\"\n        ],\n        \"reason\": \"weight_request_closed\"\n      }\n    ],\n    \"isWeightRequestClosed\": true,\n    \"subcategory\": {\n      \"id\": \"SUBCATEGORY_ID\",\n      \"name\": \"Grill\",\n      \"isWeightRequestClosed\": false,\n      \"unavailableBranches\": []\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Cart",
+      "item": [
+        {
+          "name": "Add to cart",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/cart",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "cart"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"foodId\": \"{{foodId}}\",\n  \"weight\": 1,\n  \"quantity\": 1,\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\",\n  \"variations\": [],\n  \"addons\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Added",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"foodId\": \"{{foodId}}\",\n  \"weight\": 1,\n  \"quantity\": 1,\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\",\n  \"variations\": [],\n  \"addons\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Added to cart successfully\",\n    \"data\": {\n      \"unitPrice\": 400,\n      \"totalPrice\": 400,\n      \"weight\": 1,\n      \"resolvedBranchId\": \"BRANCH_ID\",\n      \"serviceModule\": \"delivery\",\n      \"nearestBranch\": null,\n      \"firstOrderDiscount\": null\n    }\n  }\n}"
+            },
+            {
+              "name": "Weight requests closed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"foodId\": \"{{foodId}}\",\n  \"weight\": 1,\n  \"quantity\": 1,\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\",\n  \"variations\": [],\n  \"addons\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"data\": {\n    \"unavailableItems\": [\n      {\n        \"foodId\": \"FOOD_ID\"\n      }\n    ]\n  },\n  \"code\": \"WEIGHT_REQUEST_CLOSED\",\n  \"message\": \"Weight requests for this item are currently closed at the selected branch.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get cart",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/cart?branchId={{branchId}}&serviceModule=delivery",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "cart"
+              ],
+              "query": [
+                {
+                  "key": "branchId",
+                  "value": "{{branchId}}"
+                },
+                {
+                  "key": "serviceModule",
+                  "value": "delivery"
+                }
+              ]
+            },
+            "description": "canCheckout stays false for a weight item until the restaurant weighs it, even when the switch is open. Check unavailableItems[].reasonCode."
+          },
+          "response": [
+            {
+              "name": "Item open",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": "canCheckout stays false for a weight item until the restaurant weighs it, even when the switch is open. Check unavailableItems[].reasonCode."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Cart fetched successfully\",\n    \"data\": {\n      \"items\": [\n        {\n          \"cartId\": \"CART_ITEM_ID\",\n          \"foodId\": \"FOOD_ID\",\n          \"name\": \"Grilled Meat\",\n          \"quantity\": 1,\n          \"unitPrice\": 400,\n          \"totalPrice\": 400,\n          \"sold_by\": \"weight\",\n          \"weight\": \"1\",\n          \"finalWeight\": null,\n          \"weightUnit\": \"kg\",\n          \"weightRequestId\": null,\n          \"locked\": false,\n          \"requiresWeighing\": true,\n          \"isAvailable\": true,\n          \"resolvedBranchId\": \"BRANCH_ID\",\n          \"serviceModule\": \"delivery\"\n        }\n      ],\n      \"unavailableItems\": [],\n      \"hasUnavailableItems\": false,\n      \"hasPriceChanges\": false,\n      \"requiresWeighing\": true,\n      \"canCheckout\": false,\n      \"isEstimatedTotal\": true,\n      \"weightRequest\": null,\n      \"totalSummary\": {\n        \"originalSubtotal\": 400,\n        \"totalDiscount\": 0,\n        \"subtotal\": 400,\n        \"isEstimated\": true\n      },\n      \"activeWeightRequest\": null\n    }\n  }\n}"
+            },
+            {
+              "name": "Item closed after it was added",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart?branchId={{branchId}}&serviceModule=delivery",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart"
+                  ],
+                  "query": [
+                    {
+                      "key": "branchId",
+                      "value": "{{branchId}}"
+                    },
+                    {
+                      "key": "serviceModule",
+                      "value": "delivery"
+                    }
+                  ]
+                },
+                "description": "canCheckout stays false for a weight item until the restaurant weighs it, even when the switch is open. Check unavailableItems[].reasonCode."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Cart fetched successfully\",\n    \"data\": {\n      \"items\": [],\n      \"unavailableItems\": [\n        {\n          \"cartId\": \"CART_ITEM_ID\",\n          \"foodId\": \"FOOD_ID\",\n          \"offerId\": null,\n          \"isOffer\": false,\n          \"name\": \"Grilled Meat\",\n          \"nameAr\": \"لحم مشوي\",\n          \"image\": null,\n          \"quantity\": 1,\n          \"variations\": [],\n          \"addons\": [],\n          \"isAvailable\": false,\n          \"reason\": \"Weight requests for this item are currently closed at the selected branch.\",\n          \"reasonCode\": \"WEIGHT_REQUEST_CLOSED\"\n        }\n      ],\n      \"hasUnavailableItems\": true,\n      \"hasPriceChanges\": false,\n      \"requiresWeighing\": true,\n      \"canCheckout\": false,\n      \"isEstimatedTotal\": true,\n      \"weightRequest\": null,\n      \"totalSummary\": {\n        \"originalSubtotal\": 0,\n        \"totalDiscount\": 0,\n        \"subtotal\": 0,\n        \"isEstimated\": true\n      },\n      \"activeWeightRequest\": null\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update cart item",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/cart/{{cartItemId}}",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "cart",
+                "{{cartItemId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"weight\": 1.5,\n  \"serviceModule\": \"delivery\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Updated",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart/{{cartItemId}}",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart",
+                    "{{cartItemId}}"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"weight\": 1.5,\n  \"serviceModule\": \"delivery\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Cart updated successfully\",\n    \"data\": {\n      \"unitPrice\": 400,\n      \"totalPrice\": 600,\n      \"resolvedBranchId\": \"BRANCH_ID\",\n      \"serviceModule\": \"delivery\",\n      \"firstOrderDiscount\": null\n    }\n  }\n}"
+            },
+            {
+              "name": "Weight requests closed",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart/{{cartItemId}}",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart",
+                    "{{cartItemId}}"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"weight\": 1.5,\n  \"serviceModule\": \"delivery\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"data\": {\n    \"unavailableItems\": [\n      {\n        \"foodId\": \"FOOD_ID\"\n      }\n    ]\n  },\n  \"code\": \"WEIGHT_REQUEST_CLOSED\",\n  \"message\": \"Weight requests for this item are currently closed at the selected branch.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Validate pricing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/cart/validate-pricing",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "cart",
+                "validate-pricing"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": \"{{restaurantId}}\",\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Item closed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/cart/validate-pricing",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "cart",
+                    "validate-pricing"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"restaurantId\": \"{{restaurantId}}\",\n  \"branchId\": \"{{branchId}}\",\n  \"serviceModule\": \"delivery\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Cart pricing and availability validated successfully\",\n  \"data\": {\n    \"resolvedBranchId\": \"BRANCH_ID\",\n    \"isPriceChanged\": false,\n    \"hasUnavailableItems\": true,\n    \"summary\": {\n      \"oldSubtotal\": 400,\n      \"newSubtotal\": 400,\n      \"currency\": \"EGP\"\n    },\n    \"items\": [\n      {\n        \"cartItemId\": \"CART_ITEM_ID\",\n        \"foodId\": \"FOOD_ID\",\n        \"quantity\": 1,\n        \"isAvailable\": false,\n        \"isWeightRequestClosed\": true,\n        \"priceChanged\": false,\n        \"oldUnitPrice\": 400,\n        \"newUnitPrice\": 400,\n        \"totalItemPrice\": 400\n      }\n    ]\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Weighing and checkout",
+      "item": [
+        {
+          "name": "Send for weighing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/weight-requests",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "weight-requests"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": \"{{restaurantId}}\",\n  \"serviceModule\": \"delivery\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Sent",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/weight-requests",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "weight-requests"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"restaurantId\": \"{{restaurantId}}\",\n  \"serviceModule\": \"delivery\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Order sent for weighing successfully\",\n    \"data\": {\n      \"id\": \"WEIGHT_REQUEST_ID\",\n      \"status\": \"awaiting_weighing\",\n      \"restaurantId\": \"RESTAURANT_ID\",\n      \"branchId\": \"BRANCH_ID\",\n      \"expiresAt\": \"2026-12-20T12:10:00.000Z\",\n      \"createdAt\": \"2026-12-20T12:00:00.000Z\"\n    }\n  }\n}"
+            },
+            {
+              "name": "Weight requests closed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/weight-requests",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "weight-requests"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"restaurantId\": \"{{restaurantId}}\",\n  \"serviceModule\": \"delivery\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"data\": {\n    \"unavailableItems\": [\n      {\n        \"foodId\": \"FOOD_ID\",\n        \"cartItemId\": \"CART_ITEM_ID\"\n      }\n    ]\n  },\n  \"code\": \"WEIGHT_REQUEST_CLOSED\",\n  \"message\": \"Weight requests for this item are currently closed at the selected branch.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Checkout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{userUrl}}/user/order/checkout",
+              "host": [
+                "{{userUrl}}"
+              ],
+              "path": [
+                "user",
+                "order",
+                "checkout"
+              ]
+            },
+            "description": "This creates a real order when it succeeds. Success response is unchanged. orderType is the module that is checked.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderSource\": \"food_aggregator\",\n  \"paymentMethod\": \"PAYMENT_METHOD_ID\",\n  \"orderType\": \"delivery\",\n  \"branchId\": \"{{branchId}}\",\n  \"addressId\": \"{{addressId}}\",\n  \"idempotencyKey\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Weight requests closed",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{userUrl}}/user/order/checkout",
+                  "host": [
+                    "{{userUrl}}"
+                  ],
+                  "path": [
+                    "user",
+                    "order",
+                    "checkout"
+                  ]
+                },
+                "description": "This creates a real order when it succeeds. Success response is unchanged. orderType is the module that is checked.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"orderSource\": \"food_aggregator\",\n  \"paymentMethod\": \"PAYMENT_METHOD_ID\",\n  \"orderType\": \"delivery\",\n  \"branchId\": \"{{branchId}}\",\n  \"addressId\": \"{{addressId}}\",\n  \"idempotencyKey\": \"{{$guid}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"data\": {\n    \"unavailableItems\": [\n      {\n        \"foodId\": \"FOOD_ID\",\n        \"cartItemId\": \"CART_ITEM_ID\"\n      }\n    ]\n  },\n  \"code\": \"WEIGHT_REQUEST_CLOSED\",\n  \"message\": \"Weight requests for this item are currently closed at the selected branch.\"\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

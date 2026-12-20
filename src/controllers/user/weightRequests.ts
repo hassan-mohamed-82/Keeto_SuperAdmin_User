@@ -8,6 +8,8 @@ import { SuccessResponse } from "../../utils/response";
 import { v4 as uuidv4 } from "uuid";
 import { sendPushNotification } from "../../utils/notifications";
 import { priceWeightRequestRows } from "../../services/weightRequestPricing.service";
+import { activeFoodCondition } from "../../helpers/foodConditions";
+import { assertCartWeightRequestsOpen } from "../../helpers/weightRequestClosureCart.helper";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 import {
@@ -61,6 +63,7 @@ const notifyRestaurantAboutWeightRequest = async (p: {
 export const sendWeightRequest = async (req: Request | any, res: Response) => {
     const userId = req.user?.id;
     let restaurantId = req.body.restaurantId;
+    const { serviceModule } = req.body;
 
     const result = await db.transaction(async (tx) => {
         // If restaurantId not provided in body, discover from cart
@@ -89,7 +92,7 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
             ? await tx
                 .select({ id: food.id, sold_by: food.sold_by, weight_unit: food.weight_unit })
                 .from(food)
-                .where(inArray(food.id, cartFoodIds))
+                .where(and(inArray(food.id, cartFoodIds), activeFoodCondition))
             : [];
 
         const weightedFoodMap = new Map(dbFoods.map((f) => [f.id, f]));
@@ -108,6 +111,9 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
         if (alreadyLocked) {
             throw new BadRequest("Some items in your cart are already submitted for weighing.");
         }
+
+        // The branch may have closed weight requests after the item was added to the cart
+        await assertCartWeightRequestsOpen(weightedCustomerRows, userCart[0].branchId, serviceModule, tx);
 
         // Restaurant-added rows without a request are leftovers of a dead request: drop them
         // so they can never ride along into the new request or an order.
@@ -165,6 +171,8 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
             .update(cartItems)
             .set({
                 weightRequestId: requestId,
+                // keep the module a row was added with; fill it in when it had none
+                ...(serviceModule ? { serviceModule: sql`COALESCE(${cartItems.serviceModule}, ${serviceModule})` } : {}),
                 finalWeight: null,
                 isUnavailable: false,
                 updatedAt: now,

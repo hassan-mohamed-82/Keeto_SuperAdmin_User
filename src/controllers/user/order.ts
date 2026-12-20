@@ -64,6 +64,7 @@ import {
     notifyRestaurantAfterOrder,
     formatCheckoutResponsePayload,
 } from "../../services/order";
+import { assertCartWeightRequestsOpen } from "../../helpers/weightRequestClosureCart.helper";
 
 // 🗓️ Helper to format date 
 const formatDate = (date: Date | null | undefined): string | null => {
@@ -308,6 +309,9 @@ export const checkout = async (req: Request | any, res: Response) => {
             },
         });
     }
+
+    // 9b. Weight requests closed at the branch (requests the branch already received can still be completed)
+    await assertCartWeightRequestsOpen(userCart, pricingBranchId, serviceModule);
 
     // 10. Weight-based Cart Gating
     const {

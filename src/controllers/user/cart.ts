@@ -63,6 +63,12 @@ import {
 import { getAddonIds, loadFoodOptionAddons, resolveOptionAddons } from "../../helpers/optionAddons.helper";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import {
+    assertWeightRequestOpen,
+    findClosedWeightRows,
+    WEIGHT_REQUEST_CLOSED,
+    WEIGHT_REQUEST_CLOSED_MESSAGE,
+} from "../../helpers/weightRequestClosureCart.helper";
+import {
     resolveBranchContext,
     readLocationParams,
     isAggregatorSource,
@@ -396,6 +402,7 @@ export const addToCart = async (req: Request | any, res: Response) => {
 
     // ─── Validate food availability at branch (ingredient/menu locks) ─
     await validateFoodAvailabilityForCart(foodId, resolvedBranchId || undefined, undefined, itemFood.restaurantid);
+    await assertWeightRequestOpen(foodId, resolvedBranchId, foodBranch.serviceModule);
 
     // ─── Validate restaurant membership ─────────────────────────────
     const existingCart = await db.select().from(cartItems)
@@ -881,7 +888,7 @@ export const getCart = async (req: Request | any, res: Response) => {
             })
             .from(offerFoods)
             .innerJoin(food, eq(offerFoods.foodId, food.id))
-            .where(inArray(offerFoods.offerId, offerIds))
+            .where(and(inArray(offerFoods.offerId, offerIds), activeFoodCondition))
         : [];
 
     const offerFoodsGroupMap = new Map<string, any[]>();
@@ -902,7 +909,7 @@ export const getCart = async (req: Request | any, res: Response) => {
 
     const nowForOffers = new Date();
     const formattedOfferAvailableItems: any[] = [];
-    let unavailableCartItemsData: Array<typeof items[number] & { unavailableReason: string }> = [];
+    let unavailableCartItemsData: Array<typeof items[number] & { unavailableReason: string; unavailableReasonCode?: string }> = [];
 
     for (const item of offerCartItems) {
         const offer = offersMap.get(item.offerId!);
@@ -979,10 +986,20 @@ export const getCart = async (req: Request | any, res: Response) => {
         }
     }
 
+    // Weighted items whose weight requests are closed at the branch (rows the branch already received are kept)
+    const weightClosedCartIds = new Set(
+        (await findClosedWeightRows(
+            normalItems.map((i) => ({ ...i, branchId: i.storedBranchId, serviceModule: i.storedServiceModule })),
+            targetBranchId,
+            serviceModule
+        )).map((i) => i.cartId)
+    );
+
     let availableCartItems: typeof items = [];
 
     for (const item of normalItems) {
-        const isGeneralUnavailable = Boolean(item.isOutOfStock) || item.status === "inactive";
+        // no foodId = the food was deleted after it was added to the cart
+        const isGeneralUnavailable = !item.foodId || Boolean(item.isOutOfStock) || item.status === "inactive";
         const unavailableBranches = item.foodId ? (unavailableMap.get(item.foodId) || []) : [];
         const isBranchUnavailable = Boolean(targetBranchId && unavailableBranches.some(b => b.id === targetBranchId));
         const isSubcategoryInactive = Boolean(
@@ -998,6 +1015,12 @@ export const getCart = async (req: Request | any, res: Response) => {
                     ? "This item's category is not available at the selected branch"
                     : "Not available at the selected branch";
             unavailableCartItemsData.push({ ...item, unavailableReason: reason });
+        } else if (weightClosedCartIds.has(item.cartId)) {
+            unavailableCartItemsData.push({
+                ...item,
+                unavailableReason: WEIGHT_REQUEST_CLOSED_MESSAGE,
+                unavailableReasonCode: WEIGHT_REQUEST_CLOSED,
+            });
         } else {
             availableCartItems.push(item);
         }
@@ -1410,6 +1433,7 @@ export const getCart = async (req: Request | any, res: Response) => {
             addons: parsedAddonsParsed,
             isAvailable: false,
             reason: item.unavailableReason,
+            reasonCode: item.unavailableReasonCode ?? null,
         };
     });
 
@@ -1735,6 +1759,7 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
     }
 
     await validateFoodAvailabilityForCart(cartItem.foodId, resolvedBranchId || undefined, undefined, itemFood.restaurantid);
+    await assertWeightRequestOpen(cartItem.foodId, resolvedBranchId, serviceModule || cartItem.serviceModule);
 
     // ─── Resolve variations ──────────────────────────────────────────
     let rawInputVariations: any;
@@ -2121,6 +2146,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
     let hasUnavailableItems = false;
 
     const itemResults: any[] = [];
+    const weightClosedIds = new Set((await findClosedWeightRows(userCartItems, resolvedBranchId, serviceModule)).map((i) => i.id));
     const optionAddonsByFood = await loadFoodOptionAddons(db, userCartItems.map((item) => item.foodId));
 
     for (const item of userCartItems) {
@@ -2181,7 +2207,8 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
         const isWeightedRow = item.weight != null;
         const newCalculatedUnitPrice = isWeightedRow ? priceResult.basePrice : priceResult.totalUnitPrice + addonTotal;
         const basePriceChanged = Math.abs(newCalculatedUnitPrice - storedUnitPrice) > 0.001;
-        const itemIsAvailable = priceResult.isAvailable && !optionAddons.error;
+        const isWeightRequestClosed = weightClosedIds.has(item.id);
+        const itemIsAvailable = priceResult.isAvailable && !optionAddons.error && !isWeightRequestClosed;
 
         if (basePriceChanged) isPriceChanged = true;
         if (!itemIsAvailable) hasUnavailableItems = true;
@@ -2213,6 +2240,7 @@ export const validateCartPricing = async (req: Request | any, res: Response) => 
             foodId,
             quantity,
             isAvailable: itemIsAvailable,
+            isWeightRequestClosed,
             priceChanged: basePriceChanged,
             oldUnitPrice: storedUnitPrice,
             newUnitPrice: newCalculatedUnitPrice,

@@ -15,6 +15,8 @@ import { getAggregatorRestaurantsForLocation, type AggregatorOrderSource } from 
 import { restaurantBusinessPlans } from "../../models/schema";
 import { ORDER_SOURCES, toPlatformType } from "../../types/orderSources";
 import { activeFoodCondition } from "../../helpers/foodConditions";
+import { getFoodWeightClosures } from "../../helpers/weightRequestClosure.helper";
+import { isClosedForBranch, mergeUnavailableBranches } from "../../helpers/weightRequestClosure.rules";
 
 // ==========================================
 // 🔥 Helper: تجهيز favorites لو اليوزر عامل login
@@ -324,6 +326,10 @@ export const getFoodsByCategory = async (req: Request, res: Response) => {
                 isOutOfStock: item.isOutOfStock,
                 isFavorite: item.isFavorite,
                 unavailableBranches: item.unavailableBranches,
+                sold_by: item.sold_by,
+                weight_unit: item.weight_unit,
+                isWeightRequestClosed: item.isWeightRequestClosed,
+                subcategory: item.subcategory,
                 variations: item.variations,
                 addons: item.addons,
                 ...(card ? { nearestBranch: card.nearestBranch, canDeliveryNow: card.canDeliveryNow } : {}),
@@ -615,6 +621,8 @@ export const getUserFavorites = async (req: Request, res: Response) => {
             hiddenprice: food.hiddenprice,
             image: food.image,
             isOutOfStock: food.isOutOfStock,
+            sold_by: food.sold_by,
+            weight_unit: food.weight_unit,
             discountType: food.discount_type,
             discountValue: food.discount_value,
         }
@@ -702,6 +710,12 @@ export const getUserFavorites = async (req: Request, res: Response) => {
     const nearestBranchOf = (rId?: string | null) =>
         isAggregatorFavorites && rId ? allowedRestaurants?.get(rId)?.nearestBranch ?? null : undefined;
 
+    const favoriteFoods = favs.map((f) => f.food?.id).filter(Boolean) as string[];
+    const [weightClosures, favoriteUnavailableBranches] = await Promise.all([
+        getFoodWeightClosures(favoriteFoods),
+        favoriteFoods.length ? getUnavailableBranchesForFoods(favoriteFoods) : new Map<string, BranchInfo[]>(),
+    ]);
+
     const result: any = {
         restaurants: favs.filter(f => f.restaurant?.id != null).map(f =>
             isAggregatorFavorites
@@ -734,6 +748,12 @@ export const getUserFavorites = async (req: Request, res: Response) => {
                 discountNote,
                 discountType: foodObj.discountType,
                 discountValue: foodObj.discountValue,
+                isWeightRequestClosed: isClosedForBranch(weightClosures.get(foodObj.id), nearestBranchOf(restId)?.id, isAggregatorFavorites ? "delivery" : null),
+                unavailableBranches: mergeUnavailableBranches(
+                    foodObj.isOutOfStock ? null : favoriteUnavailableBranches.get(foodObj.id) ?? [],
+                    weightClosures.get(foodObj.id),
+                    isAggregatorFavorites ? "delivery" : null
+                ),
                 ...(isAggregatorFavorites ? { nearestBranch: nearestBranchOf(restId) } : {}),
             };
         })
@@ -898,6 +918,8 @@ export const searchRestaurantWithMenu = async (req: Request, res: Response) => {
         ? await getUnavailableBranchesForFoods(searchActiveFoodIds)
         : new Map<string, BranchInfo[]>();
 
+    const searchWeightClosures = await getFoodWeightClosures(allSearchFoods.map((f: any) => f.id));
+
     const formattedData = Array.from(restaurantsMap.values()).map((restaurant: any) => {
         const availableDiscounts = discountsByRestaurant.get(restaurant.id) || [];
 
@@ -926,7 +948,8 @@ export const searchRestaurantWithMenu = async (req: Request, res: Response) => {
                     discountPrice: finalDiscountPrice,
                     discountNote,
                     variations: Array.from(foodItem.variations.values()),
-                    unavailableBranches
+                    unavailableBranches: mergeUnavailableBranches(unavailableBranches, searchWeightClosures.get(foodItem.id)),
+                    isWeightRequestClosed: isClosedForBranch(searchWeightClosures.get(foodItem.id)),
                 };
             })
         };

@@ -713,7 +713,7 @@ const buildOffersForRestaurants = async (
             })
             .from(offerFoods)
             .innerJoin(food, eq(offerFoods.foodId, food.id))
-            .where(inArray(offerFoods.offerId, availableBundles.map((o) => o.id)))
+            .where(and(inArray(offerFoods.offerId, availableBundles.map((o) => o.id)), activeFoodCondition))
         : [];
 
     const foodsByOffer = new Map<string, any[]>();
