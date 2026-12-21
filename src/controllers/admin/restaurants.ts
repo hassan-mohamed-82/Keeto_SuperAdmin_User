@@ -14,7 +14,11 @@ import {
     restaurantPaymentCredentials,
     restaurantOperations,
     role_restaurant,
+    cartItems,
+    restaurantDomains,
 } from "../../models/schema";
+import { domainResolutionCache } from "../../utils/domainCache";
+import { getPurgeBlockers, purgeRestaurantRows } from "../../services/restaurantPurge.service";
 import { eq, sql, inArray, and, ne } from "drizzle-orm";
 import {
     extractAndroidPackageName,
@@ -836,7 +840,8 @@ export const getAllRestaurants = async (req: Request, res: Response) => {
                 eq(restaurants.id, restrauntadmin.restaurantId),
                 eq(restrauntadmin.type, "owner")
             )
-        );
+        )
+        .where(eq(restaurants.isDeleted, false));
 
     const allCuisinesList = await db.select({
         id: cuisines.id,
@@ -947,7 +952,7 @@ export const getRestaurantById = async (req: Request, res: Response) => {
             and(eq(restaurants.id, restrauntadmin.restaurantId), eq(restrauntadmin.type, "owner"))
         )
         .leftJoin(restaurantSettings, eq(restaurants.id, restaurantSettings.restaurantId))
-        .where(eq(restaurants.id, id))
+        .where(and(eq(restaurants.id, id), eq(restaurants.isDeleted, false)))
         .limit(1);
 
     if (!rawRestaurants[0]) throw new NotFound("Restaurant not found");
@@ -1023,7 +1028,8 @@ export const updateRestaurant = async (req: Request, res: Response) => {
 
     let cuisineId = req.body.cuisineId || req.body['cuisineId[]'] || req.body.cuisines || req.body['cuisines[]'];
 
-    const [existingRestaurant] = await db.select().from(restaurants).where(eq(restaurants.id, id)).limit(1);
+    const [existingRestaurant] = await db.select().from(restaurants)
+        .where(and(eq(restaurants.id, id), eq(restaurants.isDeleted, false))).limit(1);
     if (!existingRestaurant) throw new NotFound("Restaurant not found");
 
     const [existingOwner] = await db.select().from(restrauntadmin).where(and(eq(restrauntadmin.restaurantId, id), eq(restrauntadmin.type, "owner"))).limit(1);
@@ -1442,21 +1448,60 @@ export const updateRestaurant = async (req: Request, res: Response) => {
 export const deleteRestaurant = async (req: Request, res: Response) => {
     const { id } = req.params;
 
-    const existingRestaurant = await db.select().from(restaurants).where(eq(restaurants.id, id)).limit(1);
-    if (!existingRestaurant[0]) throw new NotFound("Restaurant not found");
+    const [existingRestaurant] = await db.select().from(restaurants)
+        .where(and(eq(restaurants.id, id), eq(restaurants.isDeleted, false))).limit(1);
+    if (!existingRestaurant) throw new NotFound("Restaurant not found");
 
-    const oldCuisines = safeParseArray(existingRestaurant[0].cuisineId);
-    for (const cid of oldCuisines) await decrementCuisineCount(cid);
+    // its domains stop resolving whatever happens below
+    const domains = await db.select({ domain: restaurantDomains.domain }).from(restaurantDomains)
+        .where(eq(restaurantDomains.restaurantId, id));
 
-    await db.transaction(async (tx) => {
-        await tx.delete(food).where(eq(food.restaurantid, id));
-        await tx.delete(restaurantBusinessPlans).where(eq(restaurantBusinessPlans.restaurantId, id)); // 👈 حذف الخطط
-        await tx.delete(restaurantWallets).where(eq(restaurantWallets.restaurantId, id));
-        await tx.delete(restrauntadmin).where(eq(restrauntadmin.restaurantId, id));
-        await tx.delete(restaurants).where(eq(restaurants.id, id));
+    const result = await db.transaction(async (tx) => {
+        // lock the row, so no order can arrive between the check and the delete
+        const [locked] = await tx.select({ id: restaurants.id }).from(restaurants)
+            .where(and(eq(restaurants.id, id), eq(restaurants.isDeleted, false))).for("update");
+        if (!locked) throw new NotFound("Restaurant not found");
+
+        // 1) never worked (no orders, payments, invoices, wallet movements, money): delete it for good
+        const blockers = await getPurgeBlockers(tx, id);
+        if (blockers.length === 0) {
+            const untouchedTables = await purgeRestaurantRows(tx, id);
+            return { mode: "deleted" as const, blockers, untouchedTables };
+        }
+
+        // 2) has history: archive (soft delete). Orders, payments, invoices and the wallet are kept for accounting.
+        // status "inactive" already blocks the panel / POS / delivery logins and hides the restaurant from customers.
+        const now = new Date();
+        await tx.update(restaurants)
+            .set({ isDeleted: true, deletedAt: now, status: "inactive" })
+            .where(eq(restaurants.id, id));
+
+        await tx.update(food)
+            .set({ isDeleted: true, deletedAt: now })
+            .where(and(eq(food.restaurantid, id), eq(food.isDeleted, false)));
+        await tx.update(restrauntadmin).set({ status: "inactive" }).where(eq(restrauntadmin.restaurantId, id));
+        // customers' carts of this restaurant can never be ordered
+        await tx.delete(cartItems).where(eq(cartItems.restaurantId, id));
+
+        return { mode: "archived" as const, blockers, untouchedTables: [] as string[] };
     });
 
-    return SuccessResponse(res, { message: "Delete restaurant and all related data success" });
+    // after the commit, so a failed delete / archive does not change the counts
+    for (const cid of safeParseArray(existingRestaurant.cuisineId)) await decrementCuisineCount(cid);
+    for (const d of domains) domainResolutionCache.delete(d.domain);
+
+    if (result.mode === "deleted") {
+        return SuccessResponse(res, {
+            message: "Restaurant deleted permanently: it had no orders or money",
+            mode: "deleted",
+            untouchedTables: result.untouchedTables,
+        });
+    }
+    return SuccessResponse(res, {
+        message: "Restaurant archived: it has orders or money, so it is hidden everywhere and its orders and payments are kept",
+        mode: "archived",
+        reasons: result.blockers,
+    });
 };
 
 // ==========================================
@@ -1497,7 +1542,8 @@ export const changeDeliveryStatus = async (req: Request, res: Response) => {
         throw new BadRequest("deliverystatus must be either 'delivered' or 'not_delivered'");
     }
 
-    const [existingRestaurant] = await db.select().from(restaurants).where(eq(restaurants.id, id)).limit(1);
+    const [existingRestaurant] = await db.select().from(restaurants)
+        .where(and(eq(restaurants.id, id), eq(restaurants.isDeleted, false))).limit(1);
     if (!existingRestaurant) throw new NotFound("Restaurant not found");
 
     await db.update(restaurants).set({ deliverystatus, updatedAt: new Date() }).where(eq(restaurants.id, id));

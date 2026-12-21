@@ -139,7 +139,8 @@ export const resolveDomain = async (req: Request, res: Response) => {
     .where(
       and(
         eq(restaurantDomains.domain, host),
-        eq(restaurantDomains.verified, 1)
+        eq(restaurantDomains.verified, 1),
+        eq(restaurants.isDeleted, false)
       )
     )
     .limit(1);

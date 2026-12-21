@@ -64,6 +64,10 @@ export const restaurants = mysqlTable("restaurants", {
     iosFirebaseProject: varchar("ios_firebase_project", { length: 50 }).notNull().default("third"),
     androidFirebaseProject: varchar("android_firebase_project", { length: 50 }).notNull().default("third"),
 
+    /** Archived by the super admin ("delete"): hidden everywhere, its orders and payments are kept. */
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    deletedAt: timestamp("deleted_at"),
+
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
 });
