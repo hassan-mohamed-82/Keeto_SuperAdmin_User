@@ -9,7 +9,7 @@ import { v4 as uuidv4 } from "uuid";
 import { sendPushNotification } from "../../utils/notifications";
 import { priceWeightRequestRows } from "../../services/weightRequestPricing.service";
 import { activeFoodCondition } from "../../helpers/foodConditions";
-import { findAutoAcceptedRows } from "../../helpers/weightRequestClosureCart.helper";
+import { findAutoAcceptedRows, resolveAutoAcceptBranch } from "../../helpers/weightRequestClosureCart.helper";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 import {
@@ -64,7 +64,7 @@ const notifyRestaurantAboutWeightRequest = async (p: {
 export const sendWeightRequest = async (req: Request | any, res: Response) => {
     const userId = req.user?.id;
     let restaurantId = req.body.restaurantId;
-    const { serviceModule } = req.body;
+    const { serviceModule, branchId: bodyBranchId, addressId } = req.body;
 
     const result = await db.transaction(async (tx) => {
         // If restaurantId not provided in body, discover from cart
@@ -107,9 +107,15 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
             throw new BadRequest("Cart does not contain any weight-based items to weigh.");
         }
 
+        // branchId | addressId (delivery zone) | the branch stored on the cart
+        const { branchId: requestBranchId } = await resolveAutoAcceptBranch(
+            { restaurantId, branchId: bodyBranchId, addressId, fallbackBranchId: userCart.find((c) => c.branchId)?.branchId },
+            tx
+        );
+
         // Items whose weight requests are closed at the branch are accepted automatically: never sent for weighing
         const autoAcceptedIds = new Set(
-            (await findAutoAcceptedRows(weightedRows, userCart[0].branchId, serviceModule, tx)).map((c) => c.id)
+            (await findAutoAcceptedRows(weightedRows, requestBranchId, serviceModule, tx)).map((c) => c.id)
         );
         const weightedCustomerRows = weightedRows.filter((c) => !autoAcceptedIds.has(c.id));
         if (weightedCustomerRows.length === 0) throw new WeighingNotRequiredError();
@@ -163,7 +169,7 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
                 id: requestId,
                 userId,
                 restaurantId,
-                branchId: userCart[0].branchId || null,
+                branchId: requestBranchId,
                 status: "awaiting_weighing",
                 expiresAt,
                 createdAt: now,
@@ -178,6 +184,7 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
                 weightRequestId: requestId,
                 // keep the module a row was added with; fill it in when it had none
                 ...(serviceModule ? { serviceModule: sql`COALESCE(${cartItems.serviceModule}, ${serviceModule})` } : {}),
+                ...(requestBranchId ? { branchId: sql`COALESCE(${cartItems.branchId}, ${requestBranchId})` } : {}),
                 finalWeight: null,
                 isUnavailable: false,
                 updatedAt: now,
@@ -188,7 +195,7 @@ export const sendWeightRequest = async (req: Request | any, res: Response) => {
             id: requestId,
             status: "awaiting_weighing",
             restaurantId,
-            branchId: (userCart[0].branchId || null) as string | null,
+            branchId: requestBranchId,
             timeoutMin,
             expiresAt,
             createdAt: now,

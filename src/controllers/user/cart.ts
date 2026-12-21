@@ -1655,7 +1655,15 @@ export const updateCartItem = async (req: Request | any, res: Response) => {
         kind: "update",
         activeRequest: await findActiveWeightRequest(userId, cartItem.restaurantId),
         targetIsWeightBound: !cartItem.offerId &&
-            isWeightBoundRow({ ...cartItem, autoAccepted: await isAutoAccepted(cartItem, branchId, serviceModule) }, rowFood?.sold_by),
+            isWeightBoundRow({
+                ...cartItem,
+                autoAccepted: await isAutoAccepted(
+                    cartItem,
+                    // branchId | addressId (delivery zone) | lat+lng → nearest, otherwise the row's own branch
+                    (branchId || addressId) ? (await resolveCartBranch(req, cartItem.restaurantId, userId)).branchId : cartItem.branchId,
+                    serviceModule || cartItem.serviceModule
+                ),
+            }, rowFood?.sold_by),
         rowWeightRequestId: cartItem.weightRequestId,
     });
     if (cartItem.addedBy === "restaurant") {
