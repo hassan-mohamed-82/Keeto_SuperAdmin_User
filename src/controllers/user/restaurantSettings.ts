@@ -33,6 +33,7 @@ export const getRestaurantSettings = async (req: Request, res: Response): Promis
         isTemporarilyClosed: restaurantSettings.isTemporarilyClosed,
         instantOrder: restaurantSettings.instantOrder,
         orderNowSetting: restaurantSettings.orderNowSetting,
+        metaPixelId: restaurantSettings.metaPixelId,
     })
         .from(restaurantSettings)
         .where(eq(restaurantSettings.restaurantId, restaurantId))
@@ -58,6 +59,8 @@ export const getRestaurantSettings = async (req: Request, res: Response): Promis
         isTemporarilyClosed: settings.isTemporarilyClosed,
         instantOrder: settings.instantOrder,
         orderNowSetting: { ...defaultOrderNowSetting, ...parsedOrderNowSetting },
+        // load the Meta Pixel with this id on the restaurant's website; null = no pixel
+        metaPixelId: settings.metaPixelId ?? null,
     };
 
     SuccessResponse(res, { message: "Restaurant settings fetched successfully", data: responseData });
