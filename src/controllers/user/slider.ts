@@ -4,7 +4,8 @@ import { sliders } from "../../models/schema";
 import { subcategories } from "../../models/schema/admin/subcategory";
 import { food } from "../../models/schema/admin/food";
 import { discounts, discountGroups } from "../../models/schema/admin/discount";
-import { eq , and } from "drizzle-orm";
+import { coupons } from "../../models/schema/admin/coupons";
+import { eq, and, or, isNull, lte, gte } from "drizzle-orm";
 import { activeFoodCondition } from "../../helpers/foodConditions";
 import { NotFound } from "../../Errors";
 import { SuccessResponse } from "../../utils/response";
@@ -14,7 +15,8 @@ async function resolveLinkData(
     linkType: string | null,
     subcategoryId: string | null,
     foodId: string | null,
-    discountId: string | null
+    discountId: string | null,
+    promocodeId: string | null
 ) {
     if (linkType === "subcategory" && subcategoryId) {
         const [sub] = await db
@@ -75,6 +77,37 @@ async function resolveLinkData(
         return disc ?? null;
     }
 
+    if (linkType === "promocode" && promocodeId) {
+        // Never expose a promo code that is disabled, expired or not started yet
+        const now = new Date();
+        const [promocode] = await db
+            .select({
+                id: coupons.id,
+                code: coupons.code,
+                name: coupons.name,
+                nameAr: coupons.nameAr,
+                nameFr: coupons.nameFr,
+                discountType: coupons.discountType,
+                discountValue: coupons.discountValue,
+                maxDiscount: coupons.maxDiscount,
+                minOrderAmount: coupons.minOrderAmount,
+                startDate: coupons.startDate,
+                endDate: coupons.endDate,
+                isActive: coupons.isActive,
+            })
+            .from(coupons)
+            .where(
+                and(
+                    eq(coupons.id, promocodeId),
+                    eq(coupons.isActive, true),
+                    or(isNull(coupons.startDate), lte(coupons.startDate, now)),
+                    or(isNull(coupons.endDate), gte(coupons.endDate, now))
+                )
+            )
+            .limit(1);
+        return promocode ?? null;
+    }
+
     return null;
 }
 
@@ -95,6 +128,7 @@ export const getSliders = async (req: Request, res: Response) => {
             subcategoryId: sliders.subcategoryId,
             foodId: sliders.foodId,
             discountId: sliders.discountId,
+            promocodeId: sliders.promocodeId,
             status: sliders.status   
         })
         .from(sliders)
@@ -112,7 +146,8 @@ export const getSliders = async (req: Request, res: Response) => {
                 s.linkType ?? null,
                 s.subcategoryId ?? null,
                 s.foodId ?? null,
-                s.discountId ?? null
+                s.discountId ?? null,
+                s.promocodeId ?? null
             );
             return {
                 id: s.id,
@@ -120,6 +155,7 @@ export const getSliders = async (req: Request, res: Response) => {
                 periorty: s.periorty,
                 linkType: s.linkType,
                 link: s.linkType === "link" ? s.link : null,
+                promocodeId: s.linkType === "promocode" ? s.promocodeId : null,
                 linkData: linkData,
             };
         })
