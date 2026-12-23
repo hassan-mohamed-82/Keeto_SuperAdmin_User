@@ -651,6 +651,8 @@ export async function settleDeliveredOrder(orderId: string, tx: any) {
         .for("update");
 
     if (!order) return;
+    // POS money goes to the drawer, never to the platform wallet
+    if (order.orderSource === "pos") return;
     if (order.paymentStatus && order.paymentStatus !== "paid") return;
 
     const [existingTx] = await tx

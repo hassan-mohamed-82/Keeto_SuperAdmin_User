@@ -1606,6 +1606,7 @@ export const cancelOrder = async (req: Request | any, res: Response) => {
     // 1. جلب الطلب والتأكد أنه للمستخدم وأنه قابل للإلغاء
     const [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).limit(1);
     if (!order) throw new NotFound("Order not found");
+    if (order.orderSource === "pos") throw new BadRequest("Please call the restaurant to cancel this order");
     if (!["pending", "accepted"].includes(order.status as string)) {
         throw new BadRequest("Order cannot be cancelled at this stage");
     }

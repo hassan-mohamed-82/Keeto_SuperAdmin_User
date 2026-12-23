@@ -808,6 +808,8 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
 
     const [existingOrder] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
     if (!existingOrder) throw new NotFound("Order not found");
+    // فلوس طلب الـ POS في درج الكاشير، فلا تدخل محفظة المطعم
+    if (existingOrder.orderSource === "pos") throw new BadRequest("This is a POS order. Change it from the POS");
 
     // Only restaurant admins are restricted to their own restaurant/branch.
     // SuperAdmins (type === "super_admin") can update any order.

@@ -12,7 +12,7 @@ import {
     restaurant_users,
     redeemRequests,
 } from "../models/schema";
-import { eq, and, lt, inArray } from "drizzle-orm";
+import { eq, and, lt, inArray, sql } from "drizzle-orm";
 
 const GUEST_RETENTION_DAYS = 30;
 const BATCH_SIZE = 500;
@@ -41,6 +41,7 @@ export function initAbandonedCartCron() {
                     .where(
                         and(
                             eq(users.isGuest, true),
+                            sql`pos_restaurant_id IS NULL`, // customers a restaurant added from its POS stay
                             eq(users.isDeleted, false), // don't touch already-merged/soft-deleted guests
                             lt(users.createdAt, cutoffDate)
                         )

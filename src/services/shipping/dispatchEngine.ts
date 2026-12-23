@@ -891,6 +891,7 @@ export async function rejectOrderByCourier(
             throw new Error("Order not found or not currently assigned to this courier");
         }
 
+        if (order.orderSource === "pos") throw new Error("This is a POS order. Use the restaurant driver app");
         if (order.shippingStatus !== "assigned") {
             throw new Error(`Cannot reject order in shippingStatus "${order.shippingStatus}"`);
         }

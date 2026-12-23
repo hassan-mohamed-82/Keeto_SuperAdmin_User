@@ -122,7 +122,11 @@ export function initOrderNotificationCron() {
         })
         .from(orders)
         .leftJoin(restaurantSettings, eq(orders.restaurantId, restaurantSettings.restaurantId))
-        .where(inArray(orders.status, ["pending", "accepted", "preparing", "out_for_delivery"]));
+        .where(and(
+          inArray(orders.status, ["pending", "accepted", "preparing", "out_for_delivery"]),
+          // الكاشير بيتابع طلبات الـ POS بنفسه
+          sql`COALESCE(${orders.orderSource}, '') <> 'pos'`
+        ));
 
       const alertPromises = activeOrders.map(async (order) => {
         if (!order.createdAt) return;

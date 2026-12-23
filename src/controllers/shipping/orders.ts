@@ -320,6 +320,7 @@ export const markOrderPickedUp = catchAsync(async (req: Request, res: Response) 
         throw new NotFound("Order not found or not assigned to you");
     }
 
+    if (order.orderSource === "pos") throw new BadRequest("This is a POS order. Use the restaurant driver app");
     if (order.shippingStatus !== "assigned") {
         throw new BadRequest(`Cannot mark picked up from shipping status "${order.shippingStatus}"`);
     }
@@ -381,6 +382,7 @@ export const markOrderDelivered = catchAsync(async (req: Request, res: Response)
         throw new NotFound("Order not found or not assigned to you");
     }
 
+    if (order.orderSource === "pos") throw new BadRequest("This is a POS order. Use the restaurant driver app");
     if (order.shippingStatus !== "picked_up" && order.shippingStatus !== "assigned") {
         throw new BadRequest(`Cannot mark delivered from shipping status "${order.shippingStatus}"`);
     }

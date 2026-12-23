@@ -40,7 +40,9 @@ export async function getNextDailyOrderNumber(
     const [row] = await tx
         .select({ maxNum: sql<number>`COALESCE(MAX(${orders.dailyOrderNumber}), 0)` })
         .from(orders)
-        .where(and(eq(orders.restaurantId, restaurantId), gte(orders.createdAt, shiftStart)));
+        .where(and(eq(orders.restaurantId, restaurantId), gte(orders.createdAt, shiftStart),
+            // طلبات الـ POS لها عداد مستقل
+            sql`COALESCE(${orders.orderSource}, '') <> 'pos'`));
     const seed = Number(row?.maxNum || 0) + 1;
 
     // لو الصف مش موجود: يتعمل بقيمة seed. لو موجود: +1
