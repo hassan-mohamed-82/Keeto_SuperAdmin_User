@@ -423,6 +423,13 @@ export const notifyShippingCompany = (companyId: string, event: string, data: an
     }
 };
 
+/** Every POS terminal of all restaurants. They join "pos_all" in the restaurant project; the shared Redis adapter delivers it. */
+export const notifyAllPos = (event: string, data: any) => {
+    if (io) {
+        io.to("pos_all").emit(event, data);
+    }
+};
+
 export const notifyRestaurant = (restaurantId: string, event: string, data: any) => {
     if (io) {
         io.to(`restaurant:${restaurantId}`).emit(event, data);

@@ -48,10 +48,12 @@ import taxesRouter from "./taxes";
 import appDownloadsRouter from "./appDownloads";
 import { authenticated } from "../../middlewares/authenticated";
 import { authorizeRoles } from "../../middlewares/authorized";
+import { refreshPosMenu } from "../../middlewares/refreshPosMenu";
 const router = Router();
 
 router.use("/auth", authRouter);
 router.use(authenticated, authorizeRoles("superadmin", "admin"));
+router.use(refreshPosMenu);
 router.use("/notifications", NotificationRouter);
 router.use("/platform-payment-settings", platformPaymentSettingsRouter);
 router.use("/report", ReportRouter)

@@ -20,6 +20,9 @@ export const SOCKET_EVENTS = {
     ORDER_PICKED_UP: "order:picked_up",
     ORDER_DELIVERED: "order:delivered",
 
+    // POS terminals (connected to the restaurant project): load the menu again
+    POS_MENU_UPDATED: "menu.updated",
+
     // System notifications
     NOTIFICATION: "notification",
 } as const;
