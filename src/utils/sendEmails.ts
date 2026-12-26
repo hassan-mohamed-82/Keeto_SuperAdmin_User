@@ -30,7 +30,7 @@ const getSmtpTransporter = () => {
   _smtpTransporter = nodemailer.createTransport({
     host,
     port,
-    secure: false,
+    secure: port === 465, // 465 = SSL/TLS مباشر، 587 = STARTTLS
     pool: true,           // ✅ Connection pooling — reuse TCP connections
     maxConnections: 5,    // ✅ Max 5 simultaneous connections to SMTP
     maxMessages: 100,     // ✅ Max 100 messages per connection
