@@ -9,6 +9,7 @@
     "start": "tsx src/server.ts",
     "build": "npm run swagger && tsc",
     "swagger": "tsx src/utils/swagger.ts",
+    "check:paymob": "tsx scripts/checkPaymobPending.ts",
     "generate-db": "npx drizzle-kit generate",
     "dbcreate": "tsx src/models/setup.ts",
     "migrate-db": "npx drizzle-kit push",
