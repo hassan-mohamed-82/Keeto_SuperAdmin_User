@@ -16,6 +16,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerFile from './swagger-output.json';
 import { initDomainHealthCron } from "./services/domainHealthCron";
 import { initKashierSyncCron } from "./services/kashierSyncCron";
+import { initPaymobSyncCron } from "./services/paymobSyncCron";
 // import { initAuthHandoffCron } from "./services/authHandoffCron";
 import { isAllowedOrigin } from "./utils/cors";
 // import { initAbandonedCartCron } from "./services/abandonedCartCron";
@@ -43,6 +44,7 @@ connectDB();
 // initOrderNotificationCron();
 initDomainHealthCron();
 // initKashierSyncCron();
+initPaymobSyncCron();
 // initAuthHandoffCron();
 
 const httpServer = http.createServer(app);

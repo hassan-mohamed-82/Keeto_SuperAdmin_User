@@ -10,6 +10,7 @@ import { getActiveCustomGateway } from "../../utils/getActiveCustomGateway";
 import { getActivePlatformGateway } from "../../utils/getActivePlatformGateway";
 import { createOrderPaymentSession } from "../../services/payments/paymentSession.service";
 import { confirmOrderPayment, recordFailedPayment } from "../../helpers/orderPaymentConfirmation";
+import { syncPaymobOrderByOrderId } from "../../services/paymobSyncCron";
 
 /**
  * Controller: Handle Paymob Webhook POST Notification
@@ -317,6 +318,11 @@ export const handlePaymobRedirect = async (req: Request, res: Response) => {
         req.query.order_id ||
         req.query.order
     ) as string | undefined;
+
+    // لو الـ webhook لسه ماوصلش (أو اترفض)، نسأل بايموب مباشرة ونأكد الدفع قبل ما العميل يوصل للفرونت.
+    if (success && rawOrderId) {
+        await syncPaymobOrderByOrderId(rawOrderId);
+    }
 
     let callbackSlug = req.query.callbackSlug as string | undefined;
     const frontendBaseUrl = (process.env.APP_BASE_URL || process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");

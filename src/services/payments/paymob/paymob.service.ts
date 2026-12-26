@@ -286,6 +286,53 @@ export class PaymobService {
     }
 
     /**
+     * Transaction Inquiry: يسأل بايموب مباشرة عن حالة آخر عملية للأوردر.
+     * بيُستخدم في الـ reconcile لما الـ webhook ميوصلش أو يترفض.
+     * يرجع transaction object بنفس شكل الـ webhook (success / pending / amount_cents ...)،
+     * أو null لو بايموب ملقاش عملية للأوردر ده.
+     */
+    static async inquireTransaction(
+        credentials: { apiKey?: string; secretKey?: string },
+        ids: { paymobOrderId?: string; merchantOrderId?: string }
+    ): Promise<Record<string, any> | null> {
+        const body: Record<string, any> = ids.paymobOrderId
+            ? { order_id: Number(ids.paymobOrderId) || ids.paymobOrderId }
+            : { merchant_order_id: ids.merchantOrderId };
+
+        if (!ids.paymobOrderId && !ids.merchantOrderId) {
+            throw new BadRequest("Paymob inquiry requires paymobOrderId or merchantOrderId.");
+        }
+
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+
+        if (credentials.apiKey) {
+            const authToken = await this.getAuthToken(credentials.apiKey);
+            headers.Authorization = `Bearer ${authToken}`;
+            body.auth_token = authToken;
+        } else if (credentials.secretKey) {
+            headers.Authorization = `Token ${credentials.secretKey}`;
+        } else {
+            throw new BadRequest("Paymob credentials have neither apiKey nor secretKey for transaction inquiry.");
+        }
+
+        try {
+            const response = await axios.post(
+                `${this.BASE_URL}/ecommerce/orders/transaction_inquiry`,
+                body,
+                { headers, timeout: 15000 }
+            );
+            const data = response.data;
+            const tx = data?.obj ?? data?.transaction ?? data;
+            return tx && typeof tx === "object" && (tx.id !== undefined || tx.success !== undefined) ? tx : null;
+        } catch (error: any) {
+            // 404 = مفيش عملية لسه على الأوردر ده
+            if (error.response?.status === 404) return null;
+            const msg = error.response?.data?.detail || JSON.stringify(error.response?.data) || error.message;
+            throw new BadRequest(`Paymob transaction inquiry failed (${error.response?.status ?? "no status"}): ${msg}`);
+        }
+    }
+
+    /**
      * Verify Paymob Webhook HMAC signature according to official specification.
      * نفس المنطق بغض النظر عن الطريقة اللي اتعملت بيها الجلسة (Intention أو Legacy)،
      * لأن شكل الـ transaction callback واحد في الحالتين.
