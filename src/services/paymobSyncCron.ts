@@ -130,6 +130,9 @@ export async function syncPaymobOrderByOrderId(orderId: string): Promise<boolean
     }
 }
 
+// orderId -> آخر وقت فحصناه (in-memory؛ بيتصفّر مع restart وده مقبول)
+const lastCheckedAt = new Map<string, number>();
+
 export async function runPaymobOrderSync(): Promise<{
     checked: number;
     confirmed: number;
@@ -140,7 +143,7 @@ export async function runPaymobOrderSync(): Promise<{
     let confirmed = 0;
 
     try {
-        const pendingOrders = await db
+        const candidates = await db
             .select()
             .from(orders)
             .where(
@@ -152,9 +155,30 @@ export async function runPaymobOrderSync(): Promise<{
                 )
             )
             .orderBy(desc(orders.createdAt))
-            .limit(SYNC_BATCH_LIMIT);
+            .limit(500);
+
+        // Backoff: الأوردرات اللي عملنا لها check ومتدفعتش (سلات متروكة) مش بنعيد فحصها كل دورة،
+        // وإلا الأوردرات الجديدة بتاخد الـ batch كله والقديمة (زي اللي دفعت متأخر) متتفحصش أبدًا.
+        // أحدث من 30 دقيقة: كل 2 دقيقة | لحد 6 ساعات: كل 15 دقيقة | أقدم: كل ساعتين.
+        const minIntervalMs = (createdAt: Date | null): number => {
+            const age = now - new Date(createdAt ?? now).getTime();
+            if (age < 30 * 60 * 1000) return 2 * 60 * 1000;
+            if (age < 6 * 60 * 60 * 1000) return 15 * 60 * 1000;
+            return 2 * 60 * 60 * 1000;
+        };
+
+        const pendingOrders = candidates
+            .filter((o) => now - (lastCheckedAt.get(o.id) ?? 0) >= minIntervalMs(o.createdAt))
+            .sort((a, b) => (lastCheckedAt.get(a.id) ?? 0) - (lastCheckedAt.get(b.id) ?? 0)) // الأقدم فحصًا (أو اللي عمره ما اتفحص) الأول
+            .slice(0, SYNC_BATCH_LIMIT);
+
+        // تنظيف: نشيل أي order لسه موجود في الـ Map وملوش لازمة
+        const candidateIds = new Set(candidates.map((o) => o.id));
+        for (const id of lastCheckedAt.keys()) if (!candidateIds.has(id)) lastCheckedAt.delete(id);
 
         if (pendingOrders.length === 0) return { checked: 0, confirmed: 0, diagnostics };
+
+        for (const o of pendingOrders) lastCheckedAt.set(o.id, now);
 
         console.log(`[PaymobSync] Checking ${pendingOrders.length} pending Paymob order(s)...`);
 
