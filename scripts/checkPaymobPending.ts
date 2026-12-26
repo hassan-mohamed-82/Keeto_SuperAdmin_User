@@ -12,7 +12,7 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "../src/models/connection";
 import { orders } from "../src/models/schema";
 import { PaymobService } from "../src/services/payments/paymob/paymob.service";
-import { getPaymobInquiryCredentials } from "../src/services/paymobSyncCron";
+import { getPaymobInquiryCredentials } from "../src/services/payments/paymob/paymobCredentials";
 
 const hours = Number(process.argv[2] ?? 24);
 const isTrue = (v: unknown) => v === true || v === "true";

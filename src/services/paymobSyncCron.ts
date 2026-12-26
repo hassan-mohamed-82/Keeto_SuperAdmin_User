@@ -1,11 +1,9 @@
 import cron from "node-cron";
 import { db } from "../models/connection";
-import { orders, restaurantSettings } from "../models/schema";
+import { orders } from "../models/schema";
 import { and, desc, eq, gte, lte, or } from "drizzle-orm";
-import { decryptSecret } from "../utils/encryption";
-import { getActiveCustomGateway } from "../utils/getActiveCustomGateway";
-import { getActivePlatformGateway } from "../utils/getActivePlatformGateway";
 import { PaymobService } from "./payments/paymob/paymob.service";
+import { getPaymobInquiryCredentials } from "./payments/paymob/paymobCredentials";
 import { confirmOrderPayment } from "../helpers/orderPaymentConfirmation";
 
 /**
@@ -17,7 +15,9 @@ import { confirmOrderPayment } from "../helpers/orderPaymentConfirmation";
  * على نفس جلسة بايموب.
  */
 
-const SYNC_WINDOW_HOURS = Number(process.env.PAYMOB_SYNC_WINDOW_HOURS ?? 48);
+const SYNC_WINDOW_HOURS = Number(process.env.PAYMOB_SYNC_WINDOW_HOURS ?? 168);
+// أوردر أقدم من كده بيتأكد من غير إشعار للمطعم
+const SILENT_AFTER_MINUTES = Number(process.env.PAYMOB_SYNC_SILENT_AFTER_MINUTES ?? 60);
 const SYNC_BATCH_LIMIT = Number(process.env.PAYMOB_SYNC_BATCH_LIMIT ?? 20);
 
 export interface PaymobSyncDiagnostic {
@@ -30,34 +30,6 @@ export interface PaymobSyncDiagnostic {
     expectedCents?: number;
     outcome: "confirmed" | "not_paid" | "no_transaction" | "no_credentials" | "amount_mismatch" | "error";
     error?: string;
-}
-
-type PaymobInquiryCreds = { apiKey?: string; secretKey?: string; source: "custom" | "platform" };
-
-async function getPaymobInquiryCredentials(restaurantId: string): Promise<PaymobInquiryCreds | null> {
-    const [settings] = await db
-        .select({ paymentGatewayType: restaurantSettings.paymentGatewayType })
-        .from(restaurantSettings)
-        .where(eq(restaurantSettings.restaurantId, restaurantId))
-        .limit(1);
-
-    if (settings?.paymentGatewayType === "CUSTOM") {
-        const activeGateway = await getActiveCustomGateway(restaurantId);
-        if (activeGateway?.provider === "PAYMOB") {
-            const raw = activeGateway.record.credentials as any;
-            const apiKey = raw?.apiKey ? decryptSecret(raw.apiKey) : undefined;
-            const secretKey = raw?.secretKey ? decryptSecret(raw.secretKey) : undefined;
-            if (apiKey || secretKey) return { apiKey, secretKey, source: "custom" };
-        }
-        return null;
-    }
-
-    const platform = await getActivePlatformGateway();
-    if (platform?.provider === "PAYMOB") {
-        const { apiKey, secretKey } = platform.credentials;
-        if (apiKey || secretKey) return { apiKey, secretKey, source: "platform" };
-    }
-    return null;
 }
 
 export async function syncSinglePaymobOrder(
@@ -122,6 +94,9 @@ export async function syncSinglePaymobOrder(
             transactionId: tx.id !== undefined ? String(tx.id) : undefined,
             gatewayOrderId: String(tx.order?.id ?? order.paymentOrderId ?? "") || undefined,
             rawPayload: tx,
+            // أوردر قديم اتأكد متأخر: نحدّث الحالة بس من غير إشعار "طلب جديد" للمطعم.
+            // الأوردرات الحديثة (مثلًا عند رجوع العميل من الدفع) لسه بتبعت الإشعار عادي.
+            skipNotification: Date.now() - new Date(order.createdAt ?? Date.now()).getTime() > SILENT_AFTER_MINUTES * 60 * 1000,
         });
 
         diag.outcome = "confirmed";

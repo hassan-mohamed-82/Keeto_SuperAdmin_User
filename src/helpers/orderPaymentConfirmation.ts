@@ -38,6 +38,8 @@ interface ConfirmPaymentOptions {
     transactionId?: string;
     gatewayOrderId?: string;
     rawPayload?: any;
+    /** لو true: بيأكد الدفع ويحدّث الحالة من غير ما يبعت push notification للمطعم (للـ reconcile على أوردرات قديمة). */
+    skipNotification?: boolean;
 }
 
 interface FailPaymentOptions {
@@ -64,6 +66,7 @@ export async function confirmOrderPayment({
     transactionId,
     gatewayOrderId,
     rawPayload,
+    skipNotification,
 }: ConfirmPaymentOptions) {
     const [order] = await db
         .select()
@@ -228,6 +231,11 @@ export async function confirmOrderPayment({
     }
     if (weightedGate === "needs_review") {
         return { success: true, needsReview: true };
+    }
+
+    if (skipNotification) {
+        console.log(`[ConfirmPayment]: Order ${order.orderNumber} confirmed silently (notification skipped).`);
+        return { success: true, dailyOrderNumber: assignedDailyOrderNumber };
     }
 
     // إرسال الإشعار للمطعم بالرقم اليومي المؤكد
