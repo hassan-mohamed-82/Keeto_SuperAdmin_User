@@ -65,7 +65,7 @@ export const orders = mysqlTable("orders", {
     discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).default("0.00"),
     discountType: mysqlEnum("discount_type", ["percentage", "fixed_amount"]),
     discountValue: decimal("discount_value", { precision: 10, scale: 2 }),
-    discountSource: mysqlEnum("discount_source", ["food_level", "restaurant_discount", "global_discount", "coupon", "first_order_discount"]),
+    discountSource: mysqlEnum("discount_source", ["food_level", "restaurant_discount", "global_discount", "coupon", "first_order_discount", "manual"]),
 
     couponId: char("coupon_id", { length: 36 })
         .references(() => coupons.id, { onDelete: "set null" }),
