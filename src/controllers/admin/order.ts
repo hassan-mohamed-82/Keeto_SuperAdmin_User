@@ -6,7 +6,7 @@ import { db } from "../../models/connection";
 import { BadRequest, NotFound } from "../../Errors";
 import { sendPushNotification } from "../../utils/notifications";
 import { v4 as uuidv4 } from "uuid";
-import PDFDocument from "pdfkit";
+import { buildOrderReceiptPDF } from "../../services/orderReceiptPdfService";
 import { handleCancelledOrder, settleDeliveredOrder } from "../../services/restaurantWalletService";
 import { dispatchOrder, releaseCourierForOrder } from "../../services/shipping/dispatchEngine";
 
@@ -1147,6 +1147,10 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
     const adminRestaurantId = req.user?.restaurantId || req.user?.id;
     const adminBranchId = req.user?.branchId;
 
+    // 🌐 تحديد لغة الفاتورة (الافتراضي عربي، وإذا تم إرسال lang=en تكون إنجليزية)
+    const lang = (req.query.lang as string || "").trim().toLowerCase();
+    const isAr = lang !== "en";
+
     // 1. جلب البيانات الأساسية للأوردر
     const [orderDetail] = await db.select({
         order: orders,
@@ -1158,14 +1162,17 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
         branch: {
             id: branches.id,
             name: branches.name,
+            nameAr: branches.nameAr,
         },
         restaurant: {
             id: restaurants.id,
             name: restaurants.name,
+            nameAr: restaurants.nameAr,
         },
         address: addresses,
         zone: {
-            name: zones.name
+            name: zones.name,
+            nameAr: zones.nameAr,
         }
     })
         .from(orders)
@@ -1206,9 +1213,10 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
     }
 
     let pdfBranchName = orderDetail.branch?.name || "";
+    let pdfBranchNameAr = orderDetail.branch?.nameAr || "";
     if (!pdfBranchName && pdfZoneId && orderDetail.order.restaurantId) {
         const [matchedBranch] = await db
-            .select({ name: branches.name })
+            .select({ name: branches.name, nameAr: branches.nameAr })
             .from(branches)
             .where(
                 and(
@@ -1220,6 +1228,7 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
             .limit(1);
         if (matchedBranch) {
             pdfBranchName = matchedBranch.name;
+            pdfBranchNameAr = matchedBranch.nameAr || "";
         }
     }
 
@@ -1254,14 +1263,14 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
         if (Array.isArray(cleanVariations) && cleanVariations.length > 0) {
             await Promise.all(cleanVariations.map(async (v: any) => {
                 if (v.optionName) {
-                    const name = v.optionName;
+                    const name = (isAr && v.optionNameAr) || v.optionName;
                     const price = parseFloat(v.price || v.additionalPrice || "0");
                     varDetails.push({ name, price });
                     totalCalculatedVarPrice += price;
                 } else if (v.optionId) {
                     const [optDb] = await db.select().from(variationOptions).where(eq(variationOptions.id, v.optionId)).limit(1);
                     if (optDb) {
-                        const name = optDb.optionName || "Extra";
+                        const name = (isAr && optDb.optionNameAr) || optDb.optionName || "Extra";
                         const price = parseFloat((optDb as any).price || optDb.additionalPrice || "0");
                         varDetails.push({ name, price });
                         totalCalculatedVarPrice += price;
@@ -1285,149 +1294,85 @@ export const generateOrderInvoicePDF = async (req: Request, res: Response) => {
 
     // 3. جلب اسم وسيلة الدفع بدل الـ ID
     let paymentName = "Unknown";
+    let paymentNameAr = "";
     const pmValue = orderDetail.order.paymentMethod;
 
     if (pmValue && pmValue.length === 36) {
         try {
-            const [pm] = await db.select({ name: paymentMethods.name }).from(paymentMethods).where(eq(paymentMethods.id, pmValue)).limit(1);
-            if (pm) paymentName = pm.name;
-            else paymentName = pmValue;
+            const [pm] = await db.select({ name: paymentMethods.name, nameAr: paymentMethods.nameAr }).from(paymentMethods).where(eq(paymentMethods.id, pmValue)).limit(1);
+            if (pm) {
+                paymentName = pm.name;
+                paymentNameAr = pm.nameAr;
+            } else paymentName = pmValue;
         } catch (error) {
             console.error("Error fetching payment method for PDF:", error);
             paymentName = "Cash";
         }
     } else {
         switch (pmValue) {
-            case "cash_on_delivery": paymentName = "Cash on Delivery"; break;
-            case "visa": paymentName = "Credit Card"; break;
-            case "wallet": paymentName = "Wallet"; break;
+            case "cash_on_delivery": paymentName = "Cash on Delivery"; paymentNameAr = "الدفع عند الاستلام"; break;
+            case "visa": paymentName = "Credit Card"; paymentNameAr = "بطاقة ائتمان"; break;
+            case "wallet": paymentName = "Wallet"; paymentNameAr = "المحفظة"; break;
             default: paymentName = pmValue || "Unknown";
         }
     }
 
-    // 4. إنشاء الـ PDF بحجم إيصال حراري
-    const doc = new PDFDocument({ margin: 20, size: [250, 600] });
+    // 4. إنشاء الـ PDF (إيصال حراري من صفحة واحدة)
+    const orderDate = new Date(orderDetail.order.createdAt || new Date());
+    const orderTypeTranslations: Record<string, { ar: string; en: string }> = {
+        delivery: { ar: "ديليفري", en: "Delivery" },
+        takeaway: { ar: "تيك اواي", en: "Takeaway" },
+        dine_in: { ar: "صاله", en: "Dine-in" },
+    };
+    const orderTypeEntry = orderTypeTranslations[(orderDetail.order.orderType || "").toLowerCase()];
+
+    let address = null;
+    if (orderDetail.order.orderType === 'delivery' && orderDetail.address) {
+        address = {
+            zone: isAr ? (orderDetail.zone?.nameAr || pdfZoneName) : pdfZoneName,
+            street: String(orderDetail.address.street || ''),
+            building: String(orderDetail.address.number || ''),
+            floor: String(orderDetail.address.floor || ''),
+            apartment: String(orderDetail.address.apartment || ''),
+            landmark: String(orderDetail.address.landmark || ''),
+            full: '',
+        };
+    }
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="Receipt_${orderDetail.order.dailyOrderNumber}.pdf"`);
 
-    doc.pipe(res);
-
-    // Header
-    doc.fontSize(16).text(orderDetail.restaurant?.name || 'Restaurant', { align: 'center' });
-    if (pdfBranchName) {
-        doc.fontSize(12).text(pdfBranchName, { align: 'center' });
-    }
-
-    doc.moveDown(0.5);
-    doc.moveTo(10, doc.y).lineTo(240, doc.y).dash(2, { space: 2 }).stroke();
-    doc.undash();
-    doc.moveDown(0.5);
-
-    // Order Info
-    doc.fontSize(10);
-    doc.text(`Order #: ${orderDetail.order.dailyOrderNumber}`);
-
-    const orderDate = new Date(orderDetail.order.createdAt || new Date());
-
-    // ✅ تحويل الوقت والتاريخ لتوقيت القاهرة بشكل صريح
-    const cairoTimeStr = orderDate.toLocaleTimeString("en-US", { timeZone: "Africa/Cairo" });
-    const cairoDateStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(orderDate);
-
-    doc.text(`Date: ${cairoDateStr}`);
-    doc.text(`Time: ${cairoTimeStr}`);
-
-    doc.text(`Branch: ${pdfBranchName || 'N/A'}`);
-    doc.text(`Client: ${orderDetail.customer?.name || 'Guest'}`);
-    doc.text(`Phone: ${orderDetail.customer?.phone || 'N/A'}`);
-    doc.text(`Order Type: ${orderDetail.order.orderType}`);
-    doc.text(`Payment: ${paymentName}`);
-
-    doc.moveDown(0.5);
-    doc.moveTo(10, doc.y).lineTo(240, doc.y).dash(2, { space: 2 }).stroke();
-    doc.undash();
-    doc.moveDown(0.5);
-
-    // Delivery Address if applicable
-    if (orderDetail.order.orderType === 'delivery' && orderDetail.address) {
-        doc.text('Delivery Address:', { underline: true });
-        doc.text(`Zone: ${pdfZoneName}`);
-        doc.text(`Street: ${orderDetail.address.street || ''}`);
-        let details = `Bldg: ${orderDetail.address.number || ''}`;
-        if (orderDetail.address.floor) details += ` | Floor: ${orderDetail.address.floor}`;
-        doc.text(details);
-
-        doc.moveDown(0.5);
-        doc.moveTo(10, doc.y).lineTo(240, doc.y).dash(2, { space: 2 }).stroke();
-        doc.undash();
-        doc.moveDown(0.5);
-    }
-
-    // Items Header
-    const itemStartY = doc.y;
-    doc.text('Item', 10, itemStartY, { width: 100 });
-    doc.text('Qty', 110, itemStartY, { width: 30, align: 'right' });
-    doc.text('Price', 140, itemStartY, { width: 45, align: 'right' });
-    doc.text('Total', 185, itemStartY, { width: 55, align: 'right' });
-    doc.moveDown(0.2);
-
-    doc.moveTo(10, doc.y).lineTo(240, doc.y).stroke();
-    doc.moveDown(0.5);
-
-    // Items Loop
-    for (const item of formattedItems) {
-        const currentY = doc.y;
-        const name = item.foodName || item.foodNameAr || 'Item';
-
-        doc.text(name, 10, currentY, { width: 100 });
-        const nextY = doc.y;
-
-        doc.text(item.quantity.toString(), 110, currentY, { width: 30, align: 'right' });
-        doc.text(parseFloat(item.basePrice as string).toFixed(2), 140, currentY, { width: 45, align: 'right' });
-        doc.text(item.finalTotalPrice.toFixed(2), 185, currentY, { width: 55, align: 'right' });
-
-        doc.y = nextY;
-
-        // طباعة الفارييشنز تحت الصنف مع عرض السعر
-        if (item.variationDetails.length > 0) {
-            doc.fontSize(8);
-            for (const v of item.variationDetails) {
-                const vY = doc.y;
-                doc.text(`  + ${v.name}`, 10, vY, { width: 120 });
-                if (v.price > 0) {
-                    doc.text(v.price.toFixed(2), 140, vY, { width: 45, align: 'right' });
-                }
-            }
-            doc.fontSize(10);
-        }
-
-        doc.moveDown(0.5);
-    }
-
-    doc.moveTo(10, doc.y).lineTo(240, doc.y).stroke();
-    doc.moveDown(0.5);
-
-    // Totals
-    const subtotal = parseFloat(orderDetail.order.subtotal as string).toFixed(2);
-    const deliveryFee = parseFloat(orderDetail.order.deliveryFee as string).toFixed(2);
-    const serviceFee = parseFloat(orderDetail.order.serviceFee as string).toFixed(2);
-    const total = parseFloat(orderDetail.order.totalAmount as string).toFixed(2);
-
-    doc.text(`Total Product Price`, 10, doc.y, { continued: true }).text(`${subtotal}`, { align: 'right' });
-    doc.text(`Delivery Fee`, 10, doc.y, { continued: true }).text(`${deliveryFee}`, { align: 'right' });
-    doc.text(`Service Fee`, 10, doc.y, { continued: true }).text(`${serviceFee}`, { align: 'right' });
-
-    doc.moveDown(0.5);
-    doc.moveTo(10, doc.y).lineTo(240, doc.y).stroke();
-    doc.moveDown(0.5);
-
-    doc.fontSize(14).text(`Grand Total`, 10, doc.y, { continued: true }).text(`${total}`, { align: 'right' });
-
-    doc.moveDown(1);
-    doc.fontSize(10).text('Thank you for your order', { align: 'center' });
-    doc.fontSize(8).text('Powered by keeto', { align: 'center' });
-
-    doc.end();
+    buildOrderReceiptPDF({
+        isAr,
+        restaurantName: isAr
+            ? (orderDetail.restaurant?.nameAr || orderDetail.restaurant?.name || 'مطعم')
+            : (orderDetail.restaurant?.name || orderDetail.restaurant?.nameAr || 'Restaurant'),
+        branchName: isAr ? (pdfBranchNameAr || pdfBranchName) : (pdfBranchName || pdfBranchNameAr),
+        orderNumber: String(orderDetail.order.dailyOrderNumber ?? ''),
+        orderType: orderTypeEntry
+            ? (isAr ? orderTypeEntry.ar : orderTypeEntry.en)
+            : (orderDetail.order.orderType || ""),
+        date: new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(orderDate),
+        time: orderDate.toLocaleTimeString("en-US", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit" }),
+        customerName: orderDetail.customer?.name || (isAr ? 'عميل' : 'Guest'),
+        customerPhone: String(orderDetail.customer?.phone || (isAr ? 'غير متوفر' : 'N/A')),
+        paymentName: isAr ? (paymentNameAr || paymentName) : paymentName,
+        address,
+        items: formattedItems.map((item) => ({
+            name: isAr
+                ? (item.foodNameAr || item.foodName || 'صنف')
+                : (item.foodName || item.foodNameAr || 'Item'),
+            quantity: item.quantity,
+            unitPrice: parseFloat((item.basePrice as string) || "0"),
+            total: item.finalTotalPrice,
+            variations: item.variationDetails,
+        })),
+        subtotal: parseFloat((orderDetail.order.subtotal as string) || "0"),
+        discount: parseFloat((orderDetail.order.discountAmount as string) || "0"),
+        deliveryFee: parseFloat((orderDetail.order.deliveryFee as string) || "0"),
+        serviceFee: parseFloat((orderDetail.order.serviceFee as string) || "0"),
+        total: parseFloat((orderDetail.order.totalAmount as string) || "0"),
+    }, res);
 };
 
 // ==========================================
