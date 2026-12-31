@@ -6,6 +6,7 @@ import { eq, sql, and, isNotNull, ne, or, isNull } from "drizzle-orm";
 import { SuccessResponse } from "../../utils/response";
 import { BadRequest, NotFound, UnauthorizedError } from "../../Errors";
 import bcrypt from "bcrypt";
+import { tryIssueRefreshToken } from "../../utils/userRefreshTokens";
 
 export const getProfile = async (req: Request | any, res: Response) => {
     if (!req.user) throw new UnauthorizedError("Unauthenticated");
@@ -263,7 +264,13 @@ export const changepassword = async (req: Request | any, res: Response) => {
         .set({ password: hashedPassword })
         .where(eq(users.id, userId));
 
-    return SuccessResponse(res, { message: "Password changed successfully" });
+    // Old refresh tokens stop working with the new password, so this device gets a new one
+    const refreshToken = await tryIssueRefreshToken(
+        { id: userId, password: hashedPassword },
+        req.user.restaurantId
+    );
+
+    return SuccessResponse(res, { message: "Password changed successfully", data: { refreshToken } });
 };
 
 // ==========================================

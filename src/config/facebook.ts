@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../models/connection";
 import { restaurant_users, users } from "../models/schema";
+import { tryIssueRefreshToken } from "../utils/userRefreshTokens";
 
 export const facebookLoginOrSignup = async (req: Request, res: Response) => {
     try {
@@ -127,6 +128,8 @@ export const facebookLoginOrSignup = async (req: Request, res: Response) => {
             { expiresIn: "30d" }
         );
 
+        const refreshToken = await tryIssueRefreshToken(userRecord, restaurantId);
+
         // 8. إرجاع النتيجة
         return res.status(200).json({
             success: true,
@@ -141,7 +144,8 @@ export const facebookLoginOrSignup = async (req: Request, res: Response) => {
                     isVerified: userRecord.isVerified,
                     isProfileComplete: userRecord.isProfileComplete ?? true
                 },
-                token
+                token,
+                refreshToken
             }
         });
 

@@ -5,6 +5,7 @@ import { users, restaurant_users, restaurants } from "../models/schema";
 import { db } from "../models/connection";
 import { eq, and } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
+import { tryIssueRefreshToken } from "../utils/userRefreshTokens";
 
 export const verifyAppleToken = async (req: Request, res: Response) => {
   const { token, fullName, deviceId } = req.body;
@@ -203,9 +204,12 @@ export const verifyAppleToken = async (req: Request, res: Response) => {
       { expiresIn: "7d" }
     );
 
+    const refreshToken = await tryIssueRefreshToken(user, restaurantId);
+
     return res.json({
       success: true,
       token: authToken,
+      refreshToken,
       user: {
         id: user.id,
         name: user.name,

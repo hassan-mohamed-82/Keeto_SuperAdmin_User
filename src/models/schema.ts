@@ -77,6 +77,7 @@ export * from "./schema/admin/platformPaymentGateways";
 export * from "./schema/admin/videos";
 export * from "./schema/admin/restaurantDomains";
 export * from "./schema/user/authHandoffCodes";
+export * from "./schema/user/userRefreshTokens";
 export * from "./schema/admin/weightRequests";
 export * from "./schema/admin/autoAcceptWeights";
 export * from "./schema/admin/restaurantAppDownloads";

@@ -11,6 +11,8 @@ import {
     verifyResetCode,
     resetPassword,
     initGuestSession,
+    refresh,
+    logout,
 } from "../../controllers/user/auth";
 import { facebookLoginOrSignup } from "../../config/facebook";
 import { verifyGoogleToken } from "../../config/passport";
@@ -37,6 +39,14 @@ const loginRateLimit = rateLimit({
     message: { success: false, message: "Too many login attempts. Please try again after 15 minutes." },
 });
 
+const refreshRateLimit = rateLimit({
+    windowMs: 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, message: "Too many requests. Please try again shortly." },
+});
+
 // Subdomain & Custom Domain Auth Handoff (also mounted directly at /api/auth)
 router.use(authHandoffRouter);
 
@@ -49,6 +59,9 @@ router.post("/reset-password", catchAsync(resetPassword));
 
 // 🌐 Public: initialize a guest session — no auth required
 router.post("/guest-session", catchAsync(initGuestSession));
+
+router.post("/refresh", refreshRateLimit, catchAsync(refresh));
+router.post("/logout", refreshRateLimit, catchAsync(logout));
 
 router.post("/google", catchAsync(verifyGoogleToken));
 router.post("/facebook", catchAsync(facebookLoginOrSignup));

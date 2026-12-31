@@ -8,6 +8,13 @@ import { SuccessResponse } from "../../utils/response";
 import { BadRequest } from "../../Errors/BadRequest";
 import { NotFound } from "../../Errors/NotFound";
 import { generateUserToken, generateGuestToken } from "../../utils/jwt";
+import {
+    tryIssueRefreshToken,
+    findUsableRefreshToken,
+    rotateRefreshToken,
+    revokeSession,
+    invalidRefreshToken,
+} from "../../utils/userRefreshTokens";
 import { sendEmail } from "../../utils/sendEmails";
 import { getEmailRetryAfter, recordEmailSend } from "../../utils/emailThrottle";
 import { AppError } from "../../Errors/appError";
@@ -300,6 +307,7 @@ export const login = async (req: Request, res: Response) => {
     }
 
     const token = generateUserToken({ id: user.id, name: user.name, restaurantId });
+    const refreshToken = await tryIssueRefreshToken(user, restaurantId);
 
     // For older users where DB default might be false, fallback to checking email
     const isProfileComplete = user.isProfileComplete || !(user.email && user.email.endsWith("@privaterelay.appleid.com"));
@@ -312,6 +320,7 @@ export const login = async (req: Request, res: Response) => {
         message: "Login successful",
         data: {
             token,
+            refreshToken,
             user: {
                 id: user.id,
                 name: user.name,
@@ -456,13 +465,47 @@ export const initGuestSession = async (req: Request, res: Response) => {
     }
 
     const guestToken = generateGuestToken({ id: guestId, restaurantId: restaurantId || null });
+    const refreshToken = await tryIssueRefreshToken({ id: guestId }, restaurantId);
 
     return SuccessResponse(res, {
         message: "Guest session initialized successfully.",
         data: {
             guestToken,
+            refreshToken,
             guestId,
             expiresIn: "30d",
         },
     }, 201);
+};
+
+// ===================================
+// 8. Refresh: swaps the refresh token for a new access + refresh pair
+// ===================================
+export const refresh = async (req: Request, res: Response) => {
+    const stored = await findUsableRefreshToken(req.body?.refreshToken);
+
+    const [user] = await db.select().from(users).where(eq(users.id, stored.userId)).limit(1);
+
+    if (!user || user.status === "blocked" || user.isDeleted || user.deletedAt) {
+        throw invalidRefreshToken();
+    }
+
+    const refreshToken = await rotateRefreshToken(stored, user);
+    const token = user.isGuest
+        ? generateGuestToken({ id: user.id, restaurantId: stored.restaurantId })
+        : generateUserToken({ id: user.id, name: user.name, restaurantId: stored.restaurantId });
+
+    return SuccessResponse(res, {
+        message: "Token refreshed successfully",
+        data: { token, refreshToken }
+    });
+};
+
+// ===================================
+// 9. Logout (works even if the access token already expired)
+// ===================================
+export const logout = async (req: Request, res: Response) => {
+    await revokeSession(req.body?.refreshToken);
+
+    return SuccessResponse(res, { message: "Logged out successfully" });
 };

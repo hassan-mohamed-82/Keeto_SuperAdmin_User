@@ -7,6 +7,7 @@ import { db } from "../models/connection";
 import { eq, or, and } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { nan } from "zod";
+import { tryIssueRefreshToken } from "../utils/userRefreshTokens";
 
 dotenv.config();
 
@@ -154,9 +155,12 @@ export const verifyGoogleToken = async (req: Request, res: Response) => {
       }
     );
 
+    const refreshToken = await tryIssueRefreshToken(user, restaurantId);
+
     return res.json({
       success: true,
       token: authToken,
+      refreshToken,
       user: {
         id: user.id,
         name: user.name,

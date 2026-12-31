@@ -6,6 +6,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { BadRequest } from "../../Errors/BadRequest";
 import { SuccessResponse } from "../../utils/response";
 import { generateUserToken } from "../../utils/jwt";
+import { tryIssueRefreshToken } from "../../utils/userRefreshTokens";
 
 /**
  * POST /api/auth/handoff
@@ -215,6 +216,7 @@ export const exchangeCode = async (req: Request, res: Response) => {
   }
 
   const token = generateUserToken({ id: user.id, name: user.name, restaurantId });
+  const refreshToken = await tryIssueRefreshToken(user, restaurantId);
   const isProfileComplete =
     user.isProfileComplete || !(user.email && user.email.endsWith("@privaterelay.appleid.com"));
 
@@ -226,6 +228,7 @@ export const exchangeCode = async (req: Request, res: Response) => {
     message: "Login successful",
     data: {
       token,
+      refreshToken,
       user: {
         id: user.id,
         name: user.name,
