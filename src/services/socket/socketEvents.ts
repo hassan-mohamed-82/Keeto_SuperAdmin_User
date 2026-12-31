@@ -22,6 +22,8 @@ export const SOCKET_EVENTS = {
 
     // POS terminals (connected to the restaurant project): load the menu again
     POS_MENU_UPDATED: "menu.updated",
+    // The same terminals: load the POS setup (GET /pos/bootstrap) again
+    POS_BOOTSTRAP_UPDATED: "bootstrap.updated",
 
     // System notifications
     NOTIFICATION: "notification",
